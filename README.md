@@ -920,7 +920,7 @@ tau, ddq, wbc_info = controller.solve(q, v)
 ### 6.2 主仿真：`main.py`
 
 ```bash
-PYTHONPATH=/home/yun/Project/Robot/ui_wbc \
+PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 /home/yun/Anaconda3/envs/isaaclab/bin/python main.py
 ```
 
@@ -943,7 +943,7 @@ PYTHONPATH=/home/yun/Project/Robot/ui_wbc \
 带窗口运行（省略 `--duration` 时持续运行）：
 
 ```bash
-PYTHONPATH=/home/yun/Project/Robot/ui_wbc \
+PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 /home/yun/Anaconda3/envs/isaaclab/bin/python manipulation_demo.py
 ```
 
@@ -961,14 +961,14 @@ PYTHONPATH=/home/yun/Project/Robot/ui_wbc \
 无头示例：
 
 ```bash
-PYTHONPATH=/home/yun/Project/Robot/ui_wbc \
+PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 /home/yun/Anaconda3/envs/isaaclab/bin/python manipulation_demo.py \
   --headless --duration 4.0 \
   --pick-object obj_cube_red --pick-at 0.5
 ```
 
 ```bash
-PYTHONPATH=/home/yun/Project/Robot/ui_wbc \
+PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 /home/yun/Anaconda3/envs/isaaclab/bin/python manipulation_demo.py \
   --headless --duration 4.0 \
   --pick-object obj_cube_red --pick-at 0.5 \
@@ -999,22 +999,22 @@ GRASP_YAW_OFFSET     = -21 deg  # 绕世界 Z 轴
 
 ```bash
 # URDF -> MJCF；--variant 可选 fixed_full/floating_base/upper_body/wbc_fixed/wbc_mobile/all
-PYTHONPATH=/home/yun/Project/Robot/ui_wbc \
+PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 /home/yun/Anaconda3/envs/isaaclab/bin/python scripts/generate_mjcf.py \
   --urdf models/source/gento_luna.urdf \
   --outdir models/mjcf \
   --variant all
 
 # 无头速度级 IK 示例
-PYTHONPATH=/home/yun/Project/Robot/ui_wbc \
+PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 /home/yun/Anaconda3/envs/isaaclab/bin/python scripts/demo_ik.py
 
 # 只预览 Luna + 室内场景，不加载控制链
-PYTHONPATH=/home/yun/Project/Robot/ui_wbc \
+PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 /home/yun/Anaconda3/envs/isaaclab/bin/python scripts/view_luna_env.py
 
 # 用执行器滑块预览某个 MJCF
-PYTHONPATH=/home/yun/Project/Robot/ui_wbc \
+PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 /home/yun/Anaconda3/envs/isaaclab/bin/python scripts/view_mjcf.py \
   models/mjcf/upper_body.xml
 ```

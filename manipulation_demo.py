@@ -3,7 +3,7 @@ whole-body MPC + IK/WBC stack, rendered in the interactive MuJoCo viewer.
 
 带窗口运行（默认，需要 GLFW/OpenGL）::
 
-    cd /home/yun/Project/Robot/ui_wbc
+    cd /home/yun/Project/Robot/luna_wbc
     PYTHONPATH=$PWD /home/yun/Anaconda3/envs/isaaclab/bin/python manipulation_demo.py \
         --duration 6.0
 

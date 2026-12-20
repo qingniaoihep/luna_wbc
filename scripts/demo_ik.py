@@ -3,7 +3,7 @@
 
 运行方式（isaaclab 环境，含 Pinocchio/OSQP）：
 
-    PYTHONPATH=/home/yun/Project/Robot/ui_wbc \\
+    PYTHONPATH=/home/yun/Project/Robot/luna_wbc \\
     /home/yun/Anaconda3/bin/conda run -n isaaclab python scripts/demo_ik.py
 """
 

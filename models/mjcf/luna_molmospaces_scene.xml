@@ -1,0 +1,85 @@
+<mujoco model="luna_molmospaces">
+  <!-- 与 MolmoSpaces 的 base_scene.xml 保持一致的渲染与接触约定：
+       结构体（地板/墙/桌面）可接触，动态物体（桌上的盒子/杯子）参与仿真，
+       Luna 本体除四个外轮外均关闭接触；外轮保留轮地接触，WBC/MPC 解析维护
+       底盘接触力。 -->
+  <compiler angle="radian" meshdir="../meshes/"/>
+
+  <!-- 完整库仑摩擦锥：椭圆锥（elliptic）不做多面体线性化，
+       轮地接触的法向 + 二维切向约束按真实圆锥处理。
+       开合夹爪的指垫接触使用 noslip 消除软约束切向蠕变，
+       避免夹住物体后在抬升过程中沿指垫缓慢滑落。 -->
+  <option cone="elliptic" noslip_iterations="10" noslip_tolerance="1e-6"/>
+
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+    <headlight ambient="0.42 0.42 0.42" diffuse="0.6 0.6 0.6"
+               specular="0.1 0.1 0.1" active="1"/>
+    <quality shadowsize="8192"/>
+    <map znear="0.01"/>
+  </visual>
+
+  <default>
+    <!-- 纯视觉几何：不参与接触，用于不影响物理的场景装饰。 -->
+    <default class="env_visual">
+      <geom contype="0" conaffinity="0"/>
+    </default>
+    <!-- 结构几何：地板、墙面、桌面，参与接触但不含质量。 -->
+    <default class="env_structural">
+      <geom contype="1" conaffinity="1" friction="0.8 0.4 0.05"/>
+    </default>
+    <!-- 动态物体：桌上的盒子/杯子，受重力并可与结构体接触。 -->
+    <default class="env_dynamic">
+      <geom contype="1" conaffinity="1" friction="0.5 0.3 0.05" density="600"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <!-- 地板：6 m × 6 m，机器人前方（+x）留出更多工作空间。 -->
+    <geom name="floor" type="plane" size="6 6 0.1"
+          rgba="0.86 0.85 0.82 1" class="env_structural"/>
+
+    <!-- 房间四壁，形成 6 m(x) × 5 m(y) 的室内空间，机器人位于原点、朝向 +x。 -->
+    <geom name="wall_back" type="box" pos="-2 0 1.25" size="0.1 2.5 1.25"
+          rgba="0.78 0.76 0.72 1" class="env_structural"/>
+    <geom name="wall_front" type="box" pos="4 0 1.25" size="0.1 2.5 1.25"
+          rgba="0.78 0.76 0.72 1" class="env_structural"/>
+    <geom name="wall_left" type="box" pos="1 2.5 1.25" size="3 0.1 1.25"
+          rgba="0.75 0.74 0.70 1" class="env_structural"/>
+    <geom name="wall_right" type="box" pos="1 -2.5 1.25" size="3 0.1 1.25"
+          rgba="0.75 0.74 0.70 1" class="env_structural"/>
+
+    <!-- 前方操作台：桌面高 0.75 m，位于双臂可达范围内。 -->
+    <geom name="table_top" type="box" pos="0.8 0 0.72" size="0.35 0.65 0.03"
+          rgba="0.62 0.48 0.34 1" class="env_structural"/>
+    <geom name="table_leg_fl" type="box" pos="0.52 0.58 0.345" size="0.03 0.03 0.345"
+          rgba="0.45 0.35 0.25 1" class="env_structural"/>
+    <geom name="table_leg_fr" type="box" pos="0.52 -0.58 0.345" size="0.03 0.03 0.345"
+          rgba="0.45 0.35 0.25 1" class="env_structural"/>
+    <geom name="table_leg_bl" type="box" pos="1.08 0.58 0.345" size="0.03 0.03 0.345"
+          rgba="0.45 0.35 0.25 1" class="env_structural"/>
+    <geom name="table_leg_br" type="box" pos="1.08 -0.58 0.345" size="0.03 0.03 0.345"
+          rgba="0.45 0.35 0.25 1" class="env_structural"/>
+
+    <!-- 桌面上的动态物体：两个方块和一个杯子。 -->
+    <body name="obj_cube_red" pos="0.68 -0.25 0.78">
+      <freejoint/>
+      <geom type="box" size="0.03 0.03 0.03" rgba="0.85 0.2 0.2 1" class="env_dynamic"/>
+    </body>
+    <body name="obj_cube_blue" pos="0.88 0.18 0.775">
+      <freejoint/>
+      <geom type="box" size="0.025 0.025 0.025" rgba="0.2 0.4 0.85 1" class="env_dynamic"/>
+    </body>
+    <body name="obj_ball" pos="0.58 -0.12 0.78">
+      <freejoint/>
+      <geom type="sphere" size="0.03" rgba="1 0.65 0 1" class="env_dynamic"/>
+    </body>
+    <body name="obj_cup" pos="0.94 -0.12 0.80">
+      <freejoint/>
+      <geom type="cylinder" size="0.03 0.05" rgba="0.3 0.75 0.4 1" class="env_dynamic"/>
+    </body>
+  </worldbody>
+
+  <!-- Luna 机器人本体：关节、执行器与 mocap 目标统一来自 luna_robot.xml。 -->
+  <include file="luna_robot.xml"/>
+</mujoco>

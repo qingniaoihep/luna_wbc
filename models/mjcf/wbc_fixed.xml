@@ -1,0 +1,263 @@
+<mujoco model="gento_luna_wbc_fixed">
+  <compiler angle="radian" meshdir="../meshes/"/>
+
+  <asset>
+    <mesh name="base_Link" content_type="model/stl" file="decimated/base_Link.STL"/>
+    <mesh name="front left wheel_Link_1" file="wheels/front left wheel_Link_1.STL"/>
+    <mesh name="front left wheel_Link_2" file="wheels/front left wheel_Link_2.STL"/>
+    <mesh name="front right wheel_Link_1" file="wheels/front right wheel_Link_1.STL"/>
+    <mesh name="front right wheel_Link_2" file="wheels/front right wheel_Link_2.STL"/>
+    <mesh name="rear left wheel_Link_1" file="wheels/rear left wheel_Link_1.STL"/>
+    <mesh name="rear left wheel_Link_2" file="wheels/rear left wheel_Link_2.STL"/>
+    <mesh name="rear right wheel_Link_1" file="wheels/rear right wheel_Link_1.STL"/>
+    <mesh name="rear right wheel_Link_2" file="wheels/rear right wheel_Link_2.STL"/>
+    <mesh name="ZLD_Link" file="base/ZLD_Link.STL"/>
+    <mesh name="YLD_Link" file="base/YLD_Link.STL"/>
+    <mesh name="C1_Link" file="base/C1_Link.STL"/>
+    <mesh name="C2_Link" file="base/C2_Link.STL"/>
+    <mesh name="C3_Link" file="base/C3_Link.STL"/>
+    <mesh name="C4_Link" file="base/C4_Link.STL"/>
+    <mesh name="C5_Link" file="base/C5_Link.STL"/>
+    <mesh name="C6_Link" file="base/C6_Link.STL"/>
+    <mesh name="C7_Link" file="base/C7_Link.STL"/>
+    <mesh name="C8_Link" file="base/C8_Link.STL"/>
+    <mesh name="IMU_Link" file="sensors/IMU_Link.STL"/>
+    <mesh name="XJ_Link" file="base/XJ_Link.STL"/>
+    <mesh name="Gento Luna_Leg_J1_Link" file="torso/Gento Luna_Leg_J1_Link.STL"/>
+    <mesh name="Gento Luna_Leg_J2_Link" file="torso/Gento Luna_Leg_J2_Link.STL"/>
+    <mesh name="Gento Luna_Leg_J3_Link" file="torso/Gento Luna_Leg_J3_Link.STL"/>
+    <mesh name="Gento Luna_Leg_J4_Link" file="torso/Gento Luna_Leg_J4_Link.STL"/>
+    <mesh name="Gento Luna_Leg_J5_Link" file="torso/Gento Luna_Leg_J5_Link.STL"/>
+    <mesh name="Gento Luna_Leg_J6_Link" file="torso/Gento Luna_Leg_J6_Link.STL"/>
+    <mesh name="arm_R" file="arms/arm_R.STL"/>
+    <mesh name="Link1_R" file="arms/Link1_R.STL"/>
+    <mesh name="Link2_R" file="arms/Link2_R.STL"/>
+    <mesh name="Link3_R" file="arms/Link3_R.STL"/>
+    <mesh name="Link4_R" file="arms/Link4_R.STL"/>
+    <mesh name="Link5_R" file="arms/Link5_R.STL"/>
+    <mesh name="Link6_R" file="arms/Link6_R.STL"/>
+    <mesh name="Link7_R" file="arms/Link7_R.STL"/>
+    <mesh name="arm_L" file="arms/arm_L.STL"/>
+    <mesh name="Link1_L" file="arms/Link1_L.STL"/>
+    <mesh name="Link2_L" file="arms/Link2_L.STL"/>
+    <mesh name="Link3_L" file="arms/Link3_L.STL"/>
+    <mesh name="Link4_L" file="arms/Link4_L.STL"/>
+    <mesh name="Link5_L" file="arms/Link5_L.STL"/>
+    <mesh name="Link6_L" file="arms/Link6_L.STL"/>
+    <mesh name="Link7_L" file="arms/Link7_L.STL"/>
+    <mesh name="Head_J1_Link" file="torso/Head_J1_Link.STL"/>
+    <mesh name="Head_J2_Link" file="torso/Head_J2_Link.STL"/>
+    <mesh name="Arm_R8_Link" file="arms/Arm_R8_Link.STL"/>
+    <mesh name="Arm_R9_Link" file="arms/Arm_R9_Link.STL"/>
+    <mesh name="Arm_R10_Link" file="arms/Arm_R10_Link.STL"/>
+    <mesh name="Arm_R11_Link" file="arms/Arm_R11_Link.STL"/>
+    <mesh name="Waist_Depth Carema_Link" file="sensors/Waist_Depth Carema_Link.STL"/>
+    <mesh name="Head_Depth Carema_Link" file="sensors/Head_Depth Carema_Link.STL"/>
+    <mesh name="Head_Right Eye_Link" file="sensors/Head_Right Eye_Link.STL"/>
+    <!-- 水泥地面材质：灰色外观，供地面 geom 引用。 -->
+    <material name="concrete" rgba="0.55 0.55 0.55 1"/>
+  </asset>
+
+  <worldbody>
+    <!-- 地面：可碰撞的无限平面，上表面在 z=0（与轮底齐平）。
+         friction 第一个分量是滑动摩擦系数 0.8，对应干燥水泥路面上橡胶轮胎
+         的常见取值（0.7~1.0）。 -->
+    <geom name="ground" type="plane" size="10 10 0.05" pos="0 0 0"
+          material="concrete" friction="0.8"/>
+    <geom contype="0" conaffinity="0" type="mesh" rgba="1 0 0 1" mesh="base_Link"/>
+    <geom contype="0" conaffinity="0" pos="0.23072 0.21738 0.206" type="mesh" rgba="0 1 0 1" mesh="front left wheel_Link_1"/>
+    <geom contype="0" conaffinity="0" pos="0.230003 0.217996 0.07" quat="0.707105 0.707108 0 0" type="mesh" rgba="0 0 1 1" mesh="front left wheel_Link_2"/>
+    <geom contype="0" conaffinity="0" pos="0.22928 -0.21738 0.206" type="mesh" rgba="0 1 0 1" mesh="front right wheel_Link_1"/>
+    <geom contype="0" conaffinity="0" pos="0.229997 -0.217996 0.07" quat="-2.59734e-06 -2.59735e-06 0.707108 0.707105" type="mesh" rgba="0 0 1 1" mesh="front right wheel_Link_2"/>
+    <geom contype="0" conaffinity="0" pos="-0.22928 0.21738 0.206" type="mesh" rgba="0 1 0 1" mesh="rear left wheel_Link_1"/>
+    <geom contype="0" conaffinity="0" pos="-0.229997 0.217996 0.07" quat="0.707105 0.707108 0 0" type="mesh" rgba="0 0 1 1" mesh="rear left wheel_Link_2"/>
+    <geom contype="0" conaffinity="0" pos="-0.23072 -0.21738 0.206" type="mesh" rgba="0 1 0 1" mesh="rear right wheel_Link_1"/>
+    <geom contype="0" conaffinity="0" pos="-0.230003 -0.217996 0.07" quat="-2.59734e-06 -2.59735e-06 0.707108 0.707105" type="mesh" rgba="0 0 1 1" mesh="rear right wheel_Link_2"/>
+    <geom contype="0" conaffinity="0" pos="0.22097 0.2007 0.36602" quat="0.255964 0.109343 0.0382565 0.95972" type="mesh" rgba="0 1 0 1" mesh="ZLD_Link"/>
+    <geom contype="0" conaffinity="0" pos="-0.22097 -0.2007 0.36602" quat="0.959717 0.038255 -0.109343 -0.255977" type="mesh" rgba="0 1 0 1" mesh="YLD_Link"/>
+    <geom contype="0" conaffinity="0" pos="-0.17391 -0.2725 0.22896" quat="0.707105 0.707108 0 0" type="mesh" rgba="0 1 0 1" mesh="C1_Link"/>
+    <geom contype="0" conaffinity="0" pos="0.17397 -0.2725 0.22859" quat="0.707105 0.707108 0 0" type="mesh" rgba="0 1 0 1" mesh="C2_Link"/>
+    <geom contype="0" conaffinity="0" pos="0.32715 -0.18131 0.22859" quat="0.575518 0.575521 0.410826 0.410824" type="mesh" rgba="0 1 0 1" mesh="C3_Link"/>
+    <geom contype="0" conaffinity="0" pos="0.32715 0.18131 0.22859" quat="0.410822 0.410824 0.575522 0.57552" type="mesh" rgba="0 1 0 1" mesh="C4_Link"/>
+    <geom contype="0" conaffinity="0" pos="0.17397 0.2725 0.22859" quat="-2.59734e-06 -2.59735e-06 0.707108 0.707105" type="mesh" rgba="0 1 0 1" mesh="C5_Link"/>
+    <geom contype="0" conaffinity="0" pos="-0.17391 0.2725 0.22896" quat="-2.59734e-06 -2.59735e-06 -0.707108 -0.707105" type="mesh" rgba="0 1 0 1" mesh="C6_Link"/>
+    <geom contype="0" conaffinity="0" pos="-0.32119 0.17219 0.22858" quat="0.45906 0.459062 -0.537832 -0.53783" type="mesh" rgba="0 1 0 1" mesh="C7_Link"/>
+    <geom contype="0" conaffinity="0" pos="-0.32119 -0.17219 0.22858" quat="0.537852 0.537854 -0.459037 -0.459036" type="mesh" rgba="0 1 0 1" mesh="C8_Link"/>
+    <geom contype="0" conaffinity="0" pos="0 0 0.1" quat="1 0 0 0" type="mesh" rgba="0 1 0 1" mesh="IMU_Link"/>
+    <geom contype="0" conaffinity="0" pos="0.34185 0.0175 0.199" quat="0.499998 0.5 0.500002 0.5" type="mesh" rgba="0 1 0 1" mesh="XJ_Link"/>
+    <body name="Gento Luna_Leg_J1_Link" pos="0.107 0 0.16" quat="0.499998 0.5 0.500002 0.5">
+      <inertial pos="-0.00305605 0.118796 0.00090574" quat="0.702449 0.711578 -0.0138067 -0.00562895" mass="6.04186" diaginertia="0.0501725 0.046065 0.0191557"/>
+      <joint name="Gento Luna_Leg_J1_Joint" range="-0.191986 0.191986" actuatorfrcrange="-217 217" damping="2"/>
+      <geom contype="0" conaffinity="0" type="mesh" rgba="0 1 0 1" mesh="Gento Luna_Leg_J1_Link"/>
+      <body name="Gento Luna_Leg_J2_Link" pos="0 0.165 0" quat="0.707105 0 -0.707108 0">
+        <inertial pos="0.00164163 0.204806 0.00707016" quat="0.721809 0.691991 0.00892172 -0.00785121" mass="7.22131" diaginertia="0.136259 0.134381 0.0260726"/>
+        <joint name="Gento Luna_Leg_J2_Joint" range="-1.5708 1.5708" actuatorfrcrange="-217 217" damping="2"/>
+        <geom contype="0" conaffinity="0" type="mesh" rgba="0 0 1 1" mesh="Gento Luna_Leg_J2_Link"/>
+        <body name="Gento Luna_Leg_J3_Link" pos="0 0.3 0">
+          <inertial pos="-0.00357006 0.145736 -0.00024996" quat="0.707266 0.706918 0.00473185 0.00443217" mass="4.67122" diaginertia="0.0982253 0.0882848 0.0305314"/>
+          <joint name="Gento Luna_Leg_J3_Joint" range="-2.44346 1.0472" actuatorfrcrange="-217 217" damping="2"/>
+          <geom contype="0" conaffinity="0" type="mesh" rgba="1 0 0 1" mesh="Gento Luna_Leg_J3_Link"/>
+          <body name="Gento Luna_Leg_J4_Link" pos="0 0.3 0">
+            <inertial pos="-0.0369066 -7.427e-05 0.0101986" quat="0.470941 0.527882 0.527316 0.470631" mass="5.90046" diaginertia="0.0299755 0.0291456 0.0100734"/>
+            <joint name="Gento Luna_Leg_J4_Joint" range="-1.91986 0.959931" actuatorfrcrange="-108 108" damping="2"/>
+            <geom contype="0" conaffinity="0" type="mesh" rgba="0 1 0 1" mesh="Gento Luna_Leg_J4_Link"/>
+            <body name="Gento Luna_Leg_J5_Link" quat="0.707105 0 0.707108 0">
+              <inertial pos="-0.00154757 0.127669 -0.015651" quat="0.92749 0.373709 0.00372639 -0.00945883" mass="3.76178" diaginertia="0.0342898 0.0242016 0.016757"/>
+              <joint name="Gento Luna_Leg_J5_Joint" range="-0.523599 0.523599" actuatorfrcrange="-108 108" damping="2"/>
+              <geom contype="0" conaffinity="0" type="mesh" rgba="0 0 1 1" mesh="Gento Luna_Leg_J5_Link"/>
+              <body name="Gento Luna_Leg_J6_Link" quat="0.499998 -0.5 -0.5 -0.500002">
+                <inertial pos="-0.00165392 0.00159741 0.362215" quat="0.997039 -0.0505037 -0.057937 0.00237684" mass="10.1427" diaginertia="0.120914 0.091063 0.0857329"/>
+                <joint name="Gento Luna_Leg_J6_Joint" range="-2.96706 2.96706" actuatorfrcrange="-108 108" damping="2"/>
+                <geom contype="0" conaffinity="0" type="mesh" rgba="1 0 0 1" mesh="Gento Luna_Leg_J6_Link"/>
+                <geom contype="0" conaffinity="0" pos="0 -0.056 0.3915" quat="0.707105 0.707108 0 0" type="mesh" rgba="0.86667 0.9098 1 1" mesh="arm_R"/>
+                <geom contype="0" conaffinity="0" pos="0 0.056 0.3915" quat="0.707105 -0.707108 0 0" type="mesh" rgba="0.86667 0.9098 1 1" mesh="arm_L"/>
+                <geom contype="0" conaffinity="0" pos="0.09564 0.017668 0.21524" quat="0.430457 0.560985 0.560987 0.430459" type="mesh" rgba="0 1 0 1" mesh="Waist_Depth Carema_Link"/>
+                <body name="Link1_R" pos="0 -0.2146 0.391499" quat="0.707105 0.707108 0 0">
+                  <inertial pos="-0.00033175 -0.00426687 -0.0352247" quat="0.707016 -0.0332395 0.0291514 0.705814" mass="1.53755" diaginertia="0.00396603 0.00366922 0.00129692"/>
+                  <joint name="Joint1_R" range="-3.0194 3.0194" actuatorfrcrange="-42 42" damping="0.3"/>
+                  <geom contype="0" conaffinity="0" type="mesh" rgba="0 1 0 1" mesh="Link1_R"/>
+                  <body name="Link2_R" quat="0.707105 0.707108 0 0">
+                    <inertial pos="2.044e-05 0.0535881 -0.00881535" quat="0.76489 0.64414 -0.00268831 0.00451779" mass="1.58697" diaginertia="0.00651486 0.00626257 0.00173418"/>
+                    <joint name="Joint2_R" range="-1.91986 1.91986" actuatorfrcrange="-22 22" damping="0.3"/>
+                    <geom contype="0" conaffinity="0" type="mesh" rgba="0 0 1 1" mesh="Link2_R"/>
+                    <body name="Link3_R" pos="0 0.264 0" quat="0.707105 -0.707108 0 0">
+                      <inertial pos="0.00796684 -0.00357354 -0.0495339" quat="0.594688 -0.0801006 -0.0308502 0.799361" mass="1.2915" diaginertia="0.00447818 0.00427523 0.000968552"/>
+                      <joint name="Joint3_R" range="-3.0194 3.0194" actuatorfrcrange="-22 22" damping="0.3"/>
+                      <geom contype="0" conaffinity="0" type="mesh" rgba="1 0 0 1" mesh="Link3_R"/>
+                      <body name="Link4_R" pos="0.018 0 0" quat="-2.59734e-06 2.59735e-06 -0.707108 0.707105">
+                        <inertial pos="0.00840183 -0.038565 -0.0073627" quat="0.639864 0.721115 -0.247943 0.095346" mass="1.03775" diaginertia="0.00323302 0.00291371 0.00107033"/>
+                        <joint name="Joint4_R" range="-2.5307 0.7854" actuatorfrcrange="-22 22" damping="0.3"/>
+                        <geom contype="0" conaffinity="0" type="mesh" rgba="0 1 0 1" mesh="Link4_R"/>
+                        <body name="Link5_R" pos="0.018 -0.264 0" quat="-2.59734e-06 2.59735e-06 -0.707108 0.707105">
+                          <inertial pos="0.0005008 -0.00223923 -0.0925342" quat="0.999554 -0.013683 -0.00275626 -0.0264122" mass="1.00048" diaginertia="0.00217121 0.00195154 0.000841346"/>
+                          <joint name="Joint5_R" range="-3.0194 3.0194" actuatorfrcrange="-6.2 6.2" damping="0.3"/>
+                          <geom contype="0" conaffinity="0" type="mesh" rgba="0 0 1 1" mesh="Link5_R"/>
+                          <body name="Link6_R" quat="0.499998 0.5 -0.5 0.500002">
+                            <inertial pos="-0.00018634 0.00023824 0.0005829" quat="0.7835 0.62073 -0.00130056 -0.0286611" mass="0.390623" diaginertia="0.000199495 0.000186483 0.000170752"/>
+                            <joint name="Joint6_R" range="-1.0472 1.0472" actuatorfrcrange="-5.5 5.5" damping="0.3"/>
+                            <geom contype="0" conaffinity="0" type="mesh" rgba="1 0 0 1" mesh="Link6_R"/>
+                            <body name="Link7_R" quat="0.499998 0.5 -0.5 0.500002">
+                              <inertial pos="-0.000186293 -0.100201 0.00909991" quat="0.720582 0.693346 0.000232411 0.00565827" mass="1.18918" diaginertia="0.00332689 0.00327184 0.00115792"/>
+                              <joint name="Joint7_R" range="-1.5708 1.5708" actuatorfrcrange="-5.5 5.5" damping="0.3"/>
+                              <geom contype="0" conaffinity="0" type="mesh" rgba="0 1 0 1" mesh="Link7_R"/>
+                              <geom contype="0" conaffinity="0" pos="0 -0.087 0" quat="0.499998 0.5 -0.5 0.500002" type="mesh" rgba="1 1 1 1" mesh="Arm_R8_Link"/>
+                              <geom contype="0" conaffinity="0" pos="0 -0.087 0" quat="0.499998 0.5 -0.5 0.500002" type="mesh" rgba="0 0 1 1" mesh="Arm_R9_Link"/>
+                              <body name="Arm_R10_Link" pos="0.040719 -0.256447 -9.74903e-05" quat="0.707105 1.29867e-06 -0.707108 1.29868e-06">
+                                <inertial pos="0.000998365 0.0640292 -0.016526" quat="0.552009 0.464962 -0.437933 0.536014" mass="0.0357954" diaginertia="1.35047e-05 1.24118e-05 4.23191e-06"/>
+                                <joint name="Arm_R10_Joint" type="slide" range="0 0.04" actuatorfrcrange="-30 30" damping="1"/>
+                                <geom contype="0" conaffinity="0" type="mesh" rgba="1 0 0 1" mesh="Arm_R10_Link"/>
+                              </body>
+                              <body name="Arm_R11_Link" pos="-0.0407178 -0.256447 -9.77895e-05" quat="0.707105 1.29867e-06 -0.707108 1.29868e-06">
+                                <inertial pos="-0.000803085 0.0640292 0.016526" quat="0.464962 0.552009 -0.536014 0.437933" mass="0.0357954" diaginertia="1.35047e-05 1.24118e-05 4.23191e-06"/>
+                                <joint name="Arm_R11_Joint" type="slide" range="0 0.04" actuatorfrcrange="-30 30" damping="1" axis="0 0 -1"/>
+                                <geom contype="0" conaffinity="0" type="mesh" rgba="1 0 0 1" mesh="Arm_R11_Link"/>
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                      </body>
+                    </body>
+                  </body>
+                </body>
+                <body name="Link1_L" pos="0 0.2146 0.391499" quat="0.707105 -0.707108 0 0">
+                  <inertial pos="-0.00033175 -0.00426687 -0.0352247" quat="0.707016 -0.0332395 0.0291514 0.705814" mass="1.53755" diaginertia="0.00396603 0.00366922 0.00129692"/>
+                  <joint name="Joint1_L" range="-3.0194 3.0194" actuatorfrcrange="-35 35" damping="0.3"/>
+                  <geom contype="0" conaffinity="0" type="mesh" rgba="0 1 0 1" mesh="Link1_L"/>
+                  <body name="Link2_L" quat="0.707105 0.707108 0 0">
+                    <inertial pos="2.044e-05 0.0535881 -0.00881535" quat="0.76489 0.64414 -0.00268831 0.00451779" mass="1.58697" diaginertia="0.00651486 0.00626257 0.00173418"/>
+                    <joint name="Joint2_L" range="-1.91986 1.91986" actuatorfrcrange="-35 35" damping="0.3"/>
+                    <geom contype="0" conaffinity="0" type="mesh" rgba="0 0 1 1" mesh="Link2_L"/>
+                    <body name="Link3_L" pos="0 0.264 0" quat="0.707105 -0.707108 0 0">
+                      <inertial pos="0.00796684 -0.00357354 -0.0495339" quat="0.594688 -0.0801006 -0.0308502 0.799361" mass="1.2915" diaginertia="0.00447818 0.00427523 0.000968552"/>
+                      <joint name="Joint3_L" range="-3.0194 3.0194" actuatorfrcrange="-18 18" damping="0.3"/>
+                      <geom contype="0" conaffinity="0" type="mesh" rgba="1 0 0 1" mesh="Link3_L"/>
+                      <body name="Link4_L" pos="0.018 0 0" quat="-2.59734e-06 2.59735e-06 -0.707108 0.707105">
+                        <inertial pos="0.00840183 -0.038565 -0.0073627" quat="0.639864 0.721115 -0.247943 0.095346" mass="1.03775" diaginertia="0.00323302 0.00291371 0.00107033"/>
+                        <joint name="Joint4_L" range="-2.5307 0.7854" actuatorfrcrange="-18 18" damping="0.3"/>
+                        <geom contype="0" conaffinity="0" type="mesh" rgba="0 1 0 1" mesh="Link4_L"/>
+                        <body name="Link5_L" pos="0.018 -0.264 0" quat="-2.59734e-06 2.59735e-06 -0.707108 0.707105">
+                          <inertial pos="-0.0005008 0.00223923 -0.0925342" quat="0.999554 0.013683 0.00275626 -0.0264122" mass="1.00048" diaginertia="0.00217121 0.00195154 0.000841346"/>
+                          <joint name="Joint5_L" range="-3.0194 3.0194" actuatorfrcrange="-5.5 5.5" damping="0.3"/>
+                          <geom contype="0" conaffinity="0" type="mesh" rgba="0 0 1 1" mesh="Link5_L"/>
+                          <body name="Link6_L" quat="0.499998 0.5 -0.5 0.500002">
+                            <inertial pos="0.00018634 0.00023824 -0.0005829" quat="0.62073 0.7835 0.0286611 0.00130056" mass="0.390623" diaginertia="0.000199495 0.000186483 0.000170752"/>
+                            <joint name="Joint6_L" range="-1.0472 1.0472" actuatorfrcrange="-5.5 5.5" damping="0.3"/>
+                            <geom contype="0" conaffinity="0" type="mesh" rgba="1 0 0 1" mesh="Link6_L"/>
+                            <body name="Link7_L" quat="0.499998 0.5 -0.5 0.500002">
+                              <inertial pos="-0.000186293 -0.100201 0.00909991" quat="0.720582 0.693346 0.000232411 0.00565827" mass="1.18918" diaginertia="0.00332689 0.00327184 0.00115792"/>
+                              <joint name="Joint7_L" range="-1.5708 1.5708" actuatorfrcrange="-5.5 5.5" damping="0.3"/>
+                              <geom contype="0" conaffinity="0" type="mesh" rgba="0 1 0 1" mesh="Link7_L"/>
+                              <geom contype="0" conaffinity="0" pos="0 -0.087 0" quat="0.499998 0.5 -0.5 0.500002" type="mesh" rgba="1 1 1 1" mesh="Arm_R8_Link"/>
+                              <geom contype="0" conaffinity="0" pos="0 -0.087 0" quat="0.499998 0.5 -0.5 0.500002" type="mesh" rgba="0 0 1 1" mesh="Arm_R9_Link"/>
+                              <body name="Arm_L10_Link" pos="0.040719 -0.256447 -9.74903e-05" quat="0.707105 1.29867e-06 -0.707108 1.29868e-06">
+                                <inertial pos="0.000998365 0.0640292 -0.016526" quat="0.552009 0.464962 -0.437933 0.536014" mass="0.0357954" diaginertia="1.35047e-05 1.24118e-05 4.23191e-06"/>
+                                <joint name="Arm_L10_Joint" type="slide" range="0 0.04" actuatorfrcrange="-30 30" damping="1"/>
+                                <geom contype="0" conaffinity="0" type="mesh" rgba="1 0 0 1" mesh="Arm_R10_Link"/>
+                              </body>
+                              <body name="Arm_L11_Link" pos="-0.0407178 -0.256447 -9.77895e-05" quat="0.707105 1.29867e-06 -0.707108 1.29868e-06">
+                                <inertial pos="-0.000803085 0.0640292 0.016526" quat="0.464962 0.552009 -0.536014 0.437933" mass="0.0357954" diaginertia="1.35047e-05 1.24118e-05 4.23191e-06"/>
+                                <joint name="Arm_L11_Joint" type="slide" range="0 0.04" actuatorfrcrange="-30 30" damping="1" axis="0 0 -1"/>
+                                <geom contype="0" conaffinity="0" type="mesh" rgba="1 0 0 1" mesh="Arm_R11_Link"/>
+                              </body>
+                            </body>
+                          </body>
+                        </body>
+                      </body>
+                    </body>
+                  </body>
+                </body>
+                <body name="Head_J1_Link" pos="0 0 0.6376">
+                  <inertial pos="0 0.017441 -0.00430266" quat="0.761782 0.647833 -2.61381e-05 8.26732e-05" mass="1.1" diaginertia="0.00175163 0.00171143 0.00116494"/>
+                  <joint name="Head_J1_joint" range="-1.5708 1.5708" actuatorfrcrange="-18 18" damping="0.3"/>
+                  <geom contype="0" conaffinity="0" type="mesh" rgba="0 1 0 1" mesh="Head_J1_Link"/>
+                  <body name="Head_J2_Link" quat="0.707105 -0.707108 0 0">
+                    <inertial pos="0.0134058 0.575996 0.000101701" quat="0.666388 0.694242 -0.134008 0.236638" mass="2.33224" diaginertia="0.0732966 0.070782 0.00968976"/>
+                    <joint name="Head_J2_Joint" range="-0.523599 0.488692" actuatorfrcrange="-18 18" damping="0.3"/>
+                    <geom contype="0" conaffinity="0" type="mesh" rgba="0 0 1 1" mesh="Head_J2_Link"/>
+                    <geom contype="0" conaffinity="0" pos="0.12985 -0.10988 0.047247" quat="0.177026 -0.684588 -0.177029 -0.684589" type="mesh" rgba="1 0 0 1" mesh="Head_Depth Carema_Link"/>
+                    <geom contype="0" conaffinity="0" pos="0.12111 -0.07333 0.030253" quat="0.707105 0 0.707108 0" type="mesh" rgba="1 0 0 1" mesh="Head_Right Eye_Link"/>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+      <body name="left_target" pos="0.10700463 0.74260157 1.3164962" quat="3.9257771e-06 -0.70711221 -6.9257271e-06 -0.70710136" mocap="true">
+      <geom type="sphere" size="0.025" rgba="0 1 0 0.8" contype="0" conaffinity="0"/>
+    </body>
+    <body name="right_target" pos="0.10700463 -0.74259843 1.3164974" quat="0.70710938 6.9257736e-06 0.70710418 -3.9257647e-06" mocap="true">
+      <geom type="sphere" size="0.025" rgba="0.2 0.5 1 0.8" contype="0" conaffinity="0"/>
+    </body>
+</worldbody>
+
+  <actuator>
+    <general name="motor_Gento Luna_Leg_J1_Joint" joint="Gento Luna_Leg_J1_Joint" ctrlrange="-217 217" ctrllimited="true"/>
+    <general name="motor_Gento Luna_Leg_J2_Joint" joint="Gento Luna_Leg_J2_Joint" ctrlrange="-217 217" ctrllimited="true"/>
+    <general name="motor_Gento Luna_Leg_J3_Joint" joint="Gento Luna_Leg_J3_Joint" ctrlrange="-217 217" ctrllimited="true"/>
+    <general name="motor_Gento Luna_Leg_J4_Joint" joint="Gento Luna_Leg_J4_Joint" ctrlrange="-108 108" ctrllimited="true"/>
+    <general name="motor_Gento Luna_Leg_J5_Joint" joint="Gento Luna_Leg_J5_Joint" ctrlrange="-108 108" ctrllimited="true"/>
+    <general name="motor_Gento Luna_Leg_J6_Joint" joint="Gento Luna_Leg_J6_Joint" ctrlrange="-108 108" ctrllimited="true"/>
+    <general name="motor_Joint1_R" joint="Joint1_R" ctrlrange="-42 42" ctrllimited="true"/>
+    <general name="motor_Joint2_R" joint="Joint2_R" ctrlrange="-22 22" ctrllimited="true"/>
+    <general name="motor_Joint3_R" joint="Joint3_R" ctrlrange="-22 22" ctrllimited="true"/>
+    <general name="motor_Joint4_R" joint="Joint4_R" ctrlrange="-22 22" ctrllimited="true"/>
+    <general name="motor_Joint5_R" joint="Joint5_R" ctrlrange="-6.2 6.2" ctrllimited="true"/>
+    <general name="motor_Joint6_R" joint="Joint6_R" ctrlrange="-5.5 5.5" ctrllimited="true"/>
+    <general name="motor_Joint7_R" joint="Joint7_R" ctrlrange="-5.5 5.5" ctrllimited="true"/>
+    <general name="motor_Arm_R10_Joint" joint="Arm_R10_Joint" ctrlrange="-30 30" ctrllimited="true"/>
+    <general name="motor_Arm_R11_Joint" joint="Arm_R11_Joint" ctrlrange="-30 30" ctrllimited="true"/>
+    <general name="motor_Joint1_L" joint="Joint1_L" ctrlrange="-35 35" ctrllimited="true"/>
+    <general name="motor_Joint2_L" joint="Joint2_L" ctrlrange="-35 35" ctrllimited="true"/>
+    <general name="motor_Joint3_L" joint="Joint3_L" ctrlrange="-18 18" ctrllimited="true"/>
+    <general name="motor_Joint4_L" joint="Joint4_L" ctrlrange="-18 18" ctrllimited="true"/>
+    <general name="motor_Joint5_L" joint="Joint5_L" ctrlrange="-5.5 5.5" ctrllimited="true"/>
+    <general name="motor_Joint6_L" joint="Joint6_L" ctrlrange="-5.5 5.5" ctrllimited="true"/>
+    <general name="motor_Joint7_L" joint="Joint7_L" ctrlrange="-5.5 5.5" ctrllimited="true"/>
+    <general name="motor_Arm_L10_Joint" joint="Arm_L10_Joint" ctrlrange="-30 30" ctrllimited="true"/>
+    <general name="motor_Arm_L11_Joint" joint="Arm_L11_Joint" ctrlrange="-30 30" ctrllimited="true"/>
+    <general name="motor_Head_J1_joint" joint="Head_J1_joint" ctrlrange="-18 18" ctrllimited="true"/>
+    <general name="motor_Head_J2_Joint" joint="Head_J2_Joint" ctrlrange="-18 18" ctrllimited="true"/>
+  </actuator>
+</mujoco>

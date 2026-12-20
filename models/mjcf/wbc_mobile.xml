@@ -1,0 +1,13 @@
+<mujoco model="gento_luna_wbc_mobile">
+  <!-- 最简“裸地面”场景：机器人本体统一放在 luna_robot.xml 中，这里只保留
+       平面底盘工作场景。室内环境见 luna_molmospaces_scene.xml。 -->
+  <compiler angle="radian" meshdir="../meshes/"/>
+  <option cone="elliptic"/>
+
+  <worldbody>
+    <geom contype="1" conaffinity="1" name="ground" size="10 10 0.05"
+          type="plane" friction="0.8 0.05 0.01"/>
+  </worldbody>
+
+  <include file="luna_robot.xml"/>
+</mujoco>

@@ -1,0 +1,73 @@
+# Full-upper-body WBC + planar mobile chassis parameters (reference).
+# The upper-body QP still uses the fixed-base assumption: mocap targets are
+# first transformed into the chassis frame, then solved by the 26-DoF QP.
+# The chassis is an independent low-speed outer loop that moves only when the
+# target leaves the upper-body reach, with a tip-over-safe acceleration limit.
+
+simulation_timestep: 0.001
+control_period: 0.005        # 200 Hz target
+gravity: [0.0, 0.0, -9.81]
+
+robot:
+  base_mode: mobile_planar   # x/y/yaw planar chassis; wheels welded
+  joint_count: 26
+  base_joint_count: 3        # base_slide_x, base_slide_y, base_yaw
+  default_torque_limit: 80.0 # N*m fallback, per-joint effort read from URDF
+
+# Loose-coupling chassis layer (wbc/chassis.py). The chassis engages only when
+# the farthest mocap target exceeds ``upper_body_reach * reach_margin``; it then
+# translates toward the target and aligns yaw, while a total-COM acceleration
+# limit keeps the planar command from tipping the robot.
+chassis:
+  reach_margin: 0.92         # engage slightly before the absolute reach limit
+  v_max: 0.6                 # m/s, max planar translation speed
+  a_max: 1.5                 # m/s^2, nominal translation acceleration cap
+  omega_max: 0.5             # rad/s, max yaw rate
+  alpha_max: 1.0             # rad/s^2, max yaw acceleration
+  kp_xy: 1.2                 # 1/s, translation error -> velocity gain
+  kp_yaw: 1.5                # 1/s, yaw error -> angular velocity gain
+  support_x: 0.21            # m, support polygon half-width in x
+  support_y: 0.19            # m, support polygon half-width in y
+  safety: 0.7                # tip-over acceleration safety factor
+
+# Viscous joint damping, read from the <dynamics> elements of the URDF and
+# carried through to the MJCF and to the controller's dynamics constraint
+# ``M ddq + h + D v = tau``. Values below are the reference magnitudes; the
+# authoritative per-joint numbers live in models/source/gento_luna.urdf.
+damping:
+  torso: 2.0    # N*m*s/rad, Gento Luna_Leg_J1 .. J6
+  arm: 0.3      # N*m*s/rad, Joint1 .. Joint7 per arm
+  head: 0.3     # N*m*s/rad, Head_J1 / Head_J2
+  gripper: 1.0  # N*s/m, prismatic Arm_L10/_L11 and Arm_R10/_R11
+
+task:
+  ee_position_kp: 80.0
+  ee_position_kd: 18.0
+  ee_orientation_kp: 35.0
+  ee_orientation_kd: 8.0
+  weight: 1.0
+
+posture:
+  # Head and grippers are held near the neutral pose.
+  hold_kp: 60.0
+  hold_kd: 15.0
+  hold_weight: 0.5
+  # The torso (waist) is only weakly pulled back to neutral so it can
+  # participate in reaching motions instead of being locked.
+  torso_kp: 12.0
+  torso_kd: 6.0
+  torso_weight: 0.08
+
+stability:
+  # Hard constraint: the predicted COM projection (x/y) must stay inside the
+  # chassis support bounds. This runs in the upper-body QP (and in the IK) so
+  # torso/arm motion cannot push the total COM outside the support polygon.
+  # The chassis outer loop adds a second, command-level acceleration limit.
+  enabled: true
+  horizon: 0.15              # one-step prediction horizon in seconds
+  com_bound_x: [-0.16, 0.19] # [min, max] meters, conservative wheel-polygon margin
+  com_bound_y: [-0.15, 0.15]
+
+regularization:
+  torque: 0.0005
+  acceleration: 0.0001

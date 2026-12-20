@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# MuJoCo / logs / build artifacts
+MUJOCO_LOG.TXT
+*.log
+*.tmp
+models/mjcf/_tmp_*.xml
+
+# Local IDE and tool configuration
+.vscode/
+.idea/
+.agents/
+.aws/
+.codex/
+
+# OS files
+.DS_Store
+Thumbs.db

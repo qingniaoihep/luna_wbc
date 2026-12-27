@@ -892,6 +892,15 @@ class WholeBodyQP:
         self.base_velocity_ref_enabled = False
         self.w_base_velocity_ref = 2.0
         self.base_ref_accel_limit = np.array([0.6, 0.6, 0.8])
+        # 显式底盘接近模式：只移动底盘，腰、头、双臂和夹爪保持进入模式时
+        # 的关节构型。该模式由 manipulation_demo 的 base_approach 状态机
+        # 显式开关，优先于自动可达性锁定逻辑。
+        self.base_approach_mode = False
+        self._approach_q_hold = None
+        self.kp_base_approach = 100.0
+        self.kd_base_approach = 25.0
+        self.w_base_approach = 1.0
+        self.w_base_approach_velocity_ref = 20.0
 
     @staticmethod
     def _pack_csc(dense, template):
@@ -948,6 +957,19 @@ class WholeBodyQP:
             ref, -self.base_velocity_limit, self.base_velocity_limit
         ).copy()
         self.base_velocity_ref_enabled = True
+
+    def set_base_approach_mode(self, enabled: bool) -> None:
+        """开启/关闭“只动底盘、上半身保持不动”的显式接近模式。
+
+        第一次进入时在 ``solve(q, v)`` 内记录当前完整关节构型，并用高刚度
+        关节姿态任务保持所有上半身自由度；接近结束后恢复原有三层可达性
+        逻辑。
+        """
+        enabled = bool(enabled)
+        if enabled == self.base_approach_mode:
+            return
+        self.base_approach_mode = enabled
+        self._approach_q_hold = None
 
     def set_joint_reference(self, q_des, qd_des=None) -> None:
         """设置关节空间跟踪目标（由上层 IK 提供），并启用跟踪任务。"""
@@ -1032,11 +1054,17 @@ class WholeBodyQP:
 
         P = np.zeros((nvar, nvar))
         g = np.zeros(nvar)
+        approach_hold_active = (
+            self.base_approach_mode and self._approach_q_hold is not None
+        )
         # base_relock_pending 表示底盘的目标已在几何/质心意义下重新可达，但
         # 速度还没降到重锁阈值。此时和锁底盘一样把底盘从 Cartesian/参考任务
         # 中排除，只执行带加速度上限的制动，避免“末端任务拉底盘”与“零速
         # 参考”同时作用导致速度反向累积和 QP 发散。
-        base_hold_active = self.base_locked or self.base_relock_pending
+        base_hold_active = (
+            not approach_hold_active
+            and (self.base_locked or self.base_relock_pending)
+        )
 
         # Cartesian tasks: 6D pose tracking for each TCP frame。拖拽柔顺按左右
         # 臂分开：被拖侧用低阻抗增益，另一侧保持高刚度盯住原位。
@@ -1054,9 +1082,15 @@ class WholeBodyQP:
             frame_name = f"{side}_ee"
             fid = robot.frame_ids[frame_name]
             J, bias = self._frame_jacobian_and_bias(fid)
+            if approach_hold_active:
+                # 接近阶段完全屏蔽 TCP 任务，避免世界系末端目标在底盘移动
+                # 过程中拉动腰和手臂。
+                w_task = 0.0
             # 锁定腰身时把躯干列清零：手臂末端任务只用手臂关节，腰身不再
             # 参与够取，改由下面的强姿态保持把它钉在当前位姿。
             J_arm = J.copy()
+            if approach_hold_active:
+                J_arm[:, :] = 0.0
             if self.waist_locked:
                 J_arm[:, self._torso_rows] = 0.0
             if base_hold_active:
@@ -1083,7 +1117,7 @@ class WholeBodyQP:
         # 关节安全区回避。N = I - J^+ J 把抬离限位的期望加速度投影到 TCP
         # 任务的零空间，所以不会牺牲末端位置和姿态精度。
         for side, arm_rows in self._arm_rows_by_side.items():
-            if arm_rows.size == 0:
+            if arm_rows.size == 0 or approach_hold_active:
                 continue
             J_task = arm_task_jacobians[side][:, arm_rows]
             N_full = np.eye(arm_rows.size) - np.linalg.pinv(
@@ -1107,7 +1141,7 @@ class WholeBodyQP:
 
         # Head posture task: keep the head near neutral with the original soft
         # gains.  Grippers are handled separately below.
-        if self._head_rows.size:
+        if self._head_rows.size and not approach_hold_active:
             A_head = np.zeros((self._head_rows.size, nvar))
             b_head = np.zeros(self._head_rows.size)
             for row_i, joint_i in enumerate(self._head_rows):
@@ -1122,7 +1156,7 @@ class WholeBodyQP:
         # Gripper posture/closure task.  Separate gains and weight let the
         # fingers close with enough force while leaving TCP orientation
         # dominant in the QP; the effort limit below caps the actual squeeze.
-        if self._gripper_rows.size:
+        if self._gripper_rows.size and not approach_hold_active:
             A_grip = np.zeros((self._gripper_rows.size, nvar))
             b_grip = np.zeros(self._gripper_rows.size)
             for row_i, joint_i in enumerate(self._gripper_rows):
@@ -1137,7 +1171,7 @@ class WholeBodyQP:
 
         # 腰身姿态保持：解锁时很弱，让腰身参与够取；锁定时强保持，把腰身
         # 钉在锁定时刻记录的 waist_q_hold 上，不再被末端任务拉动。
-        if self._torso_rows.size:
+        if self._torso_rows.size and not approach_hold_active:
             if self.waist_locked:
                 kp_t = self.kp_waist_lock
                 kd_t = self.kd_waist_lock
@@ -1161,6 +1195,7 @@ class WholeBodyQP:
 
         if (
             self.waist_relock_pending
+            and not approach_hold_active
             and not self.waist_locked
             and self._torso_rows.size
         ):
@@ -1180,6 +1215,22 @@ class WholeBodyQP:
                 A_torso_brake.T @ ddq_torso_des
             )
 
+        # 显式底盘接近模式：腰、头、双臂和夹爪全部保持到进入模式时的
+        # 关节构型，确保底盘加减速过程中上半身不会随动、下垂或继续追旧目标。
+        if approach_hold_active:
+            upper_rows = np.arange(robot.base_nv, nv, dtype=int)
+            A_hold = np.zeros((upper_rows.size, nvar))
+            b_hold = np.zeros(upper_rows.size)
+            for row_i, joint_i in enumerate(upper_rows):
+                A_hold[row_i, joint_i] = 1.0
+                b_hold[row_i] = (
+                    -self.kd_base_approach * v[joint_i]
+                    - self.kp_base_approach
+                    * (q[joint_i] - self._approach_q_hold[joint_i])
+                )
+            P += 2.0 * self.w_base_approach * (A_hold.T @ A_hold)
+            g += -2.0 * self.w_base_approach * (A_hold.T @ b_hold)
+
         # 关节空间跟踪任务：让手臂与躯干跟随上层 IK 的参考位置和速度。
         # 该任务给冗余自由度提供 IK 的可达解（含关节限位与质心约束），而末端
         # Cartesian 任务仍保证 TCP 位置/姿态的精确跟踪。锁腰时只跟踪手臂，
@@ -1196,7 +1247,12 @@ class WholeBodyQP:
         # 第 1/2 层（手臂或腰+手臂可达，底盘锁定）时末端 Cartesian 任务已完全
         # 决定 TCP 姿态，MPC 给出的关节参考只是冗余噪声，注入后会和跟踪任务
         # 打架，正是初始位置双臂晃动的原因。
-        if self.track_enabled and not self.base_locked and track_rows.size:
+        if (
+            self.track_enabled
+            and not self.base_locked
+            and not approach_hold_active
+            and track_rows.size
+        ):
             A_track = np.zeros((track_rows.size, nvar))
             b_track = np.zeros(track_rows.size)
             for row_i, joint_i in enumerate(track_rows):
@@ -1211,6 +1267,11 @@ class WholeBodyQP:
         # 底盘锁定软任务：把底盘速度拉回 0。目标减速度 = -v/dt，但把每步
         # 减速度限制在 base_hold_accel_limit 内，避免从较高速度急刹带来的
         # 抖动；摩擦锥仍是硬约束，最终加速度不会超过轮地摩擦上限。
+        w_base_ref = (
+            self.w_base_approach_velocity_ref
+            if approach_hold_active
+            else self.w_base_velocity_ref
+        )
         if base_hold_active and robot.base_nv:
             ddq_des = np.clip(
                 -v[:robot.base_nv] / self.dt,
@@ -1222,18 +1283,20 @@ class WholeBodyQP:
             b_base = ddq_des
             P += 2.0 * self.w_base_hold * (A_base.T @ A_base)
             g += -2.0 * self.w_base_hold * (A_base.T @ b_base)
-        elif self.base_velocity_ref_enabled and robot.base_nv:
+        elif self.base_velocity_ref_enabled and not approach_hold_active and robot.base_nv:
             # 底盘解锁时跟踪上层限速后的速度参考。目标加速度做限幅，使底盘
-            # 从静止起步或从移动切到保持时都是连续加速/减速。
+            # 从静止起步或从移动切到保持时都是连续加速/减速。显式接近模式
+            # 由上层状态机直接驱动底盘速度接口，WBC 不再重复求解底盘速度。
+            v_base_ref = self.base_velocity_ref
             ddq_des = np.clip(
-                (self.base_velocity_ref - v[:robot.base_nv]) / self.dt,
+                (v_base_ref - v[:robot.base_nv]) / self.dt,
                 -self.base_ref_accel_limit,
                 self.base_ref_accel_limit,
             )
             A_base = np.zeros((robot.base_nv, nvar))
             A_base[np.arange(robot.base_nv), np.arange(robot.base_nv)] = 1.0
-            P += 2.0 * self.w_base_velocity_ref * (A_base.T @ A_base)
-            g += -2.0 * self.w_base_velocity_ref * (A_base.T @ ddq_des)
+            P += 2.0 * w_base_ref * (A_base.T @ A_base)
+            g += -2.0 * w_base_ref * (A_base.T @ ddq_des)
 
         # Regularization.  The torque term penalizes deviation from the bias
         # ``h + damping*v`` (gravity + Coriolis + viscous damping), so holding
@@ -1435,25 +1498,36 @@ class WholeBodyQP:
         # 各层进出阈值错开形成滞回，避免目标在边界附近来回抖动导致腰身/底盘
         # 反复切换。锁定腰身时记录锁定瞬间的腰身位置作为强保持目标。
         self.robot.update(q, v)
-        reach = self.robot.evaluate_reachability(
-            q,
-            self.targets["left_ee"],
-            self.targets["right_ee"],
-            waist_locked_prev=self.waist_locked,
-            base_locked_prev=self.base_locked,
-            com_bound_x=self.com_bound_x,
-            com_bound_y=self.com_bound_y,
-            v=v,
-        )
-        waist_locked = reach["waist_locked"]
-        base_locked = reach["base_locked"]
-        self.base_relock_pending = reach["base_relock_pending"]
-        self.waist_relock_pending = reach["waist_relock_pending"]
-        if waist_locked and not self.waist_locked:
-            # 通过速度门控后再锁定，记录的是当前已经停稳的腰身位置。
-            self.waist_q_hold = q[self._torso_rows].copy()
-        self.waist_locked = waist_locked
-        self.base_locked = base_locked
+        if self.base_approach_mode:
+            # 显式接近阶段：底盘解锁、全部上半身锁定。首次进入时记录当前
+            # 构型，后续即使底盘运动也不重采样。
+            if self._approach_q_hold is None:
+                self._approach_q_hold = q.copy()
+                self.waist_q_hold = q[self._torso_rows].copy()
+            self.waist_locked = True
+            self.base_locked = False
+            self.base_relock_pending = False
+            self.waist_relock_pending = False
+        else:
+            reach = self.robot.evaluate_reachability(
+                q,
+                self.targets["left_ee"],
+                self.targets["right_ee"],
+                waist_locked_prev=self.waist_locked,
+                base_locked_prev=self.base_locked,
+                com_bound_x=self.com_bound_x,
+                com_bound_y=self.com_bound_y,
+                v=v,
+            )
+            waist_locked = reach["waist_locked"]
+            base_locked = reach["base_locked"]
+            self.base_relock_pending = reach["base_relock_pending"]
+            self.waist_relock_pending = reach["waist_relock_pending"]
+            if waist_locked and not self.waist_locked:
+                # 通过速度门控后再锁定，记录的是当前已经停稳的腰身位置。
+                self.waist_q_hold = q[self._torso_rows].copy()
+            self.waist_locked = waist_locked
+            self.base_locked = base_locked
 
         # 分层求解：优先满足全部硬约束（速度 + 质心 + 力矩），约束不可行时
         # 逐级放宽，最后一级只保留“动力学 + 力矩限位”，它是必然可行的。
@@ -1524,8 +1598,9 @@ class WholeBodyQP:
             "tier": kind,
             "waist_locked": self.waist_locked,
             "base_locked": self.base_locked,
-            "base_relock_pending": reach["base_relock_pending"],
+            "base_relock_pending": self.base_relock_pending,
             "waist_relock_pending": self.waist_relock_pending,
+            "base_approach": self.base_approach_mode,
             "friction_usage": friction_usage,
             "f_total_xy": float(np.linalg.norm(f[:, :2].sum(axis=0))),
             "f_normal_sum": float(f[:, 2].sum()),

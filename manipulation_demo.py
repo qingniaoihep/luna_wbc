@@ -23,13 +23,14 @@ whole-body MPC + IK/WBC stack, rendered in the interactive MuJoCo viewer.
   3. 把规划器输出的目标位姿经 ``DualArmEEInterface`` 下发给底层，底层沿用
      main.py 的三层链路 —— Whole-body MPC @ 25 Hz（监督参考）+ IK/WBC
      @ 200 Hz（速度参考 + 逆动力学力矩），力矩和底盘速度命令写回 MuJoCo。
-  4. 在交互窗口中：左键点击桌上物体后，右臂依次执行预到达、下降、闭合
-     右夹爪、抬升并保持，把点击的物体夹起。右键按住拖动可在桌面上移动
-     物体，并会取消当前抓取、张开夹爪释放物体并让右臂平滑回撤；Shift+左键
-     仍可取任意表面点的坐标。抓取相位中右臂末端额外绕世界竖直轴偏转
-     -21°，使张开的指垫能够包住方块；空闲与回撤相位恢复初始末端姿态。
-     抓取期间底盘保持固定，只由腰和手臂尽量够取；桌上够不着的物体由用户
-     先用右键拖近，再重新左键点击。
+  4. 在交互窗口中：左键点击桌上物体后先评估目标距离；若当前站位离目标
+     过远，先进入 ``base_approach`` 仅移动底盘，腰和双臂保持固定，待底盘
+     停稳后再执行预到达、下降、闭合右夹爪、抬升并保持。右键按住拖动可在
+     桌面上移动物体，并会取消当前接近/抓取，必要时张开夹爪释放物体并让
+     右臂平滑回撤；Shift+左键仍可取任意表面点的坐标。抓取相位中右臂末端
+     额外绕世界竖直轴偏转 -21°，使张开的指垫能够包住方块；空闲与回撤相位
+     恢复初始末端姿态。底盘接近目标时会停在桌沿前并保留安全间隙，避免与
+     桌面穿模。
 """
 
 from __future__ import annotations
@@ -85,6 +86,17 @@ CAMERA_VIEWS = [
 
 TABLE_OBJECT_NAMES = ("obj_cube_red", "obj_cube_blue", "obj_ball", "obj_cup")
 
+# 初始站位故意退后，让机器人离桌子更远，并确保点击物体后能触发“先移动
+# 底盘、再动腰和手臂”的分层流程。
+INITIAL_BASE_X = -0.45
+INITIAL_BASE_Y = 0.0
+INITIAL_BASE_YAW = 0.0
+
+# 底盘本体沿 +x 方向的最大几何包络（由 base_Link 网格量得），用于计算
+# 底盘接近桌子时的最大允许 x 站位，避免底盘/轮子与桌沿穿模。
+BASE_FRONT_EXTENT_X = 0.345
+TABLE_CLEARANCE = 0.06
+
 
 def apply_camera(viewer, preset):
     """把一组预设参数写到 MuJoCo 自由相机。"""
@@ -121,6 +133,17 @@ def _actuator_id(model, name):
 
 def _wrap_angle(theta):
     return float((float(theta) + np.pi) % (2.0 * np.pi) - np.pi)
+
+
+def _table_front_x(model, data) -> float:
+    """返回桌面上表面朝向机器人的前沿 x 坐标（找不到桌子时退回 0.45 m）。"""
+    geom_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "table_top")
+    if geom_id < 0:
+        return 0.45
+    rot = np.asarray(data.geom_xmat[geom_id], dtype=float).reshape(3, 3)
+    size = np.asarray(model.geom_size[geom_id], dtype=float)
+    half_x = float(np.abs(rot[0, :]) @ np.abs(size))
+    return float(data.geom_xpos[geom_id, 0] - half_x)
 
 
 def _yaw_quat_wxyz(quat_wxyz, yaw_rad: float) -> np.ndarray:
@@ -366,10 +389,12 @@ class RightArmReachController:
     """鼠标点击目标驱动的右臂抓取状态机。
 
     ``idle`` 时保留原有 ``DualArmRaiseDemo`` 的参考；收到左键点击桌面物体
-    请求后，右臂按 ``pre_reach -> reach -> close -> lift -> hold`` 依次
-    运动到点击目标上方、下降到夹持位、闭合右夹爪、抬升物体并保持。
-    左臂世界系目标保持不变，底盘位置固定不动。目标超出手臂或腰+手臂范围
-    时不会自动移动底盘，由用户先右键拖动目标靠近再重新点击。
+    请求后先判断目标距离：若右肩到目标已处于舒适操作范围，直接进入
+    ``pre_reach``；否则先进入 ``base_approach``，仅移动底盘到目标前方，
+    腰和双臂保持固定。底盘停稳后再按 ``pre_reach -> reach -> close ->
+    lift -> hold`` 依次运动到点击目标上方、下降到夹持位、闭合右夹爪、抬升
+    物体并保持。左臂在到达阶段保持当前世界系目标，底盘在腰/手臂动作阶段
+    保持固定。
     """
 
     # TCP_Link_R 位于腕部，向下到指尖还有一段固定偏置。将腕部 TCP 放在
@@ -388,12 +413,42 @@ class RightArmReachController:
     # 绕世界 Z 轴偏转 -21° 后，两指垫连线与方块边近似平行，可稳定夹持。
     GRASP_YAW_OFFSET = np.deg2rad(-21.0)
 
-    ACTIVE_STATES = ("pre_reach", "reach", "close", "lift", "hold")
-    GRASP_ORIENTATION_STATES = ACTIVE_STATES + ("retreat",)
+    # 距离判据：以右肩到目标夹持点的距离和单臂可达半径比较；留 15% 余量，
+    # 让目标既在手臂舒适范围内，也不需要靠腰身大幅伸展。
+    ARM_COMFORT_REACH_FRACTION = 0.85
+    DEFAULT_ARM_REACH = 0.6336
 
-    def __init__(self, model, data, idle_right_quat=None):
+    # 底盘目标：目标前方约 0.55 m，并沿 y 方向大致对齐目标；x 方向再按桌沿
+    # 安全距离限幅，避免机器人为了够远目标而顶进桌子。
+    BASE_TARGET_STANDOFF_X = 0.55
+    BASE_TARGET_Y_LIMIT = 0.25
+    MIN_BASE_APPROACH_DISTANCE = 0.035
+    BASE_MOVE_MAX_LINEAR = 0.25
+    BASE_MOVE_MAX_YAW = 0.35
+    BASE_MOVE_LINEAR_ACCEL = 0.45
+    BASE_MOVE_YAW_ACCEL = 0.70
+    BASE_POSITION_TOL = 0.015
+    BASE_YAW_TOL = np.deg2rad(2.0)
+    BASE_STOP_LINEAR_SPEED = 0.025
+    BASE_STOP_YAW_SPEED = 0.040
+    BASE_STOP_HOLD_TIME = 0.15
+
+    ACTIVE_STATES = (
+        "base_approach", "pre_reach", "reach", "close", "lift", "hold"
+    )
+    GRASP_ORIENTATION_STATES = (
+        "pre_reach", "reach", "close", "lift", "hold", "retreat"
+    )
+
+    def __init__(self, model, data, idle_right_quat=None, robot=None,
+                 table_front_x=0.45):
         self.model = model
         self.data = data
+        self.robot = robot
+        self.table_front_x = float(table_front_x)
+        self.max_base_x = (
+            self.table_front_x - BASE_FRONT_EXTENT_X - TABLE_CLEARANCE
+        )
 
         self.state = "idle"
         self.state_t0 = 0.0
@@ -408,6 +463,13 @@ class RightArmReachController:
 
         self.left_hold_target = None
         self.return_idle_target = None
+        self.approach_left_target = np.zeros(3)
+        self.approach_right_target = np.zeros(3)
+        self.base_goal = np.zeros(3)
+        self.base_approach_cmd = np.zeros(3)
+        self.base_settle_time = 0.0
+        self._base_arrival_ready = False
+        self._base_stopping = False
 
         self.idle_right_quat = None
         self.grasp_right_quat = None
@@ -445,6 +507,48 @@ class RightArmReachController:
         self.state_t0 = float(t)
         self._record_state(state)
 
+    def _reset_base_approach(self) -> None:
+        self.base_goal[:] = 0.0
+        self.base_approach_cmd[:] = 0.0
+        self.base_settle_time = 0.0
+        self._base_arrival_ready = False
+        self._base_stopping = False
+        self.segment = None
+
+    @property
+    def base_motion_active(self) -> bool:
+        """底盘接近或右键取消后的减速阶段是否仍由底盘层接管。"""
+        return self.state == "base_approach" or self._base_stopping
+
+    def _arm_reach_distance(self, reach_pos) -> float:
+        """返回目标夹持点到当前右肩的距离；无 robot 时退回底盘原点估计。"""
+        if self.robot is not None:
+            shoulder = self.robot.data.oMf[
+                self.robot.shoulder_frames["right"]
+            ].translation
+            return float(np.linalg.norm(np.asarray(reach_pos) - shoulder))
+        return float(np.linalg.norm(np.asarray(reach_pos)))
+
+    def _comfortable_arm_reach(self) -> float:
+        arm_reach = (
+            float(self.robot.arm_reach["right"])
+            if self.robot is not None
+            else self.DEFAULT_ARM_REACH
+        )
+        return self.ARM_COMFORT_REACH_FRACTION * arm_reach
+
+    def _compute_base_goal(self, target_center) -> np.ndarray:
+        """由目标位置计算底盘停靠位姿 ``[x, y, yaw]``。"""
+        center = np.asarray(target_center, dtype=float)
+        x_goal = min(
+            float(center[0]) - self.BASE_TARGET_STANDOFF_X,
+            float(self.max_base_x),
+        )
+        y_goal = float(np.clip(
+            center[1], -self.BASE_TARGET_Y_LIMIT, self.BASE_TARGET_Y_LIMIT
+        ))
+        return np.array([x_goal, y_goal, 0.0], dtype=float)
+
     def _is_reaching_same_body(self, body_id: int) -> bool:
         return (
             body_id == self.active_body_id
@@ -452,7 +556,7 @@ class RightArmReachController:
         )
 
     def request_reach(self, t, request, actual_right_pos, q_base,
-                      current_left_target) -> bool:
+                      current_left_target, actual_left_pos=None) -> bool:
         """处理一次左键点击请求；返回是否启动了新的右臂到达。"""
         body_id = int(request["body_id"])
         if self._is_reaching_same_body(body_id):
@@ -477,6 +581,57 @@ class RightArmReachController:
             [0.0, 0.0, self.LIFT_HEIGHT]
         )
 
+        q_base = np.asarray(q_base, dtype=float)
+        shoulder_dist = self._arm_reach_distance(self.reach_pos)
+        comfort_reach = self._comfortable_arm_reach()
+        base_xy_dist = float(np.linalg.norm(
+            center[:2] - q_base[:2]
+        ))
+        base_goal = self._compute_base_goal(center)
+        base_pos_err = float(np.linalg.norm(base_goal[:2] - q_base[:2]))
+        base_yaw_err = abs(_wrap_angle(base_goal[2] - q_base[2]))
+        needs_base = (
+            shoulder_dist > comfort_reach
+            and (
+                base_pos_err >= self.MIN_BASE_APPROACH_DISTANCE
+                or base_yaw_err > self.BASE_YAW_TOL
+            )
+        )
+
+        actual_left_pos = (
+            np.asarray(current_left_target, dtype=float)
+            if actual_left_pos is None
+            else np.asarray(actual_left_pos, dtype=float)
+        )
+
+        if self.state == "base_approach":
+            # 接近途中更换目标：重新计算停靠点；若新目标已经在舒适范围内，
+            # 则把当前底盘位置设为目标，先制动停稳，仍不提前抬手/腰。
+            self.approach_left_target = actual_left_pos.copy()
+            self.approach_right_target = np.asarray(
+                actual_right_pos, dtype=float
+            ).copy()
+            self.base_goal = (
+                base_goal.copy()
+                if needs_base
+                else np.array([
+                    q_base[0], q_base[1], q_base[2]
+                ], dtype=float)
+            )
+            # 保留当前速度命令并让 update_base_reference 按加速度限幅过渡，
+            # 避免重选目标时直接把底盘速度命令阶跃清零。
+            self.base_settle_time = 0.0
+            self._base_arrival_ready = False
+            self._base_stopping = False
+            self.segment = None
+            print(
+                f"[reach] retarget during base approach -> {name}: "
+                f"distance={shoulder_dist:.3f} m, "
+                f"base_goal={self.base_goal.round(3)}, "
+                f"base_xy_dist={base_xy_dist:.3f} m"
+            )
+            return True
+
         # 仅首次进入到达时记录当前左臂目标；连续切换目标时保留既有世界系
         # 目标，避免左臂随新目标漂移。
         if self.left_hold_target is None:
@@ -484,27 +639,77 @@ class RightArmReachController:
                 current_left_target, dtype=float
             ).copy()
 
+        if needs_base or self._base_stopping:
+            self.approach_left_target = actual_left_pos.copy()
+            self.approach_right_target = np.asarray(
+                actual_right_pos, dtype=float
+            ).copy()
+            # 若上一次右键取消还在减速，优先在当前目标或当前位置停稳；
+            # 过远时直接把减速命令平滑过渡到新的接近目标。
+            self.base_goal = (
+                base_goal.copy()
+                if needs_base else np.array([
+                    q_base[0], q_base[1], q_base[2]
+                ], dtype=float)
+            )
+            self.base_settle_time = 0.0
+            self._base_arrival_ready = False
+            self._base_stopping = False
+            self.segment = None
+            self._transition("base_approach", t)
+            print(
+                f"[reach] {name}: shoulder_dist={shoulder_dist:.3f} m > "
+                f"arm_comfort={comfort_reach:.3f} m, "
+                f"base_xy_dist={base_xy_dist:.3f} m -> "
+                f"base_approach first, base_goal={self.base_goal.round(3)}"
+            )
+            return True
+
         self.segment = LinearMoveSegment(
             actual_right_pos, self.pre_reach_pos, t,
             v_max=0.35, accel=0.8,
         )
         self._transition("pre_reach", t)
+        reason = (
+            "within arm comfort range"
+            if shoulder_dist <= comfort_reach
+            else "base already at approach limit"
+        )
         print(
-            f"[reach] {name}: center={center.round(3)} -> "
-            f"tcp={self.reach_pos.round(3)}, pick sequence=reach/close/lift, "
-            "base=fixed"
+            f"[reach] {name}: shoulder_dist={shoulder_dist:.3f} m "
+            f"(arm_comfort={comfort_reach:.3f} m), "
+            f"base_xy_dist={base_xy_dist:.3f} m -> {reason}; "
+            f"direct pre_reach, tcp={self.reach_pos.round(3)}"
         )
         return True
 
     def request_pick(self, t, request, actual_right_pos, q_base,
-                     current_left_target) -> bool:
+                     current_left_target, actual_left_pos=None) -> bool:
         """兼容旧调用名；行为等同于 :meth:`request_reach`。"""
         return self.request_reach(
-            t, request, actual_right_pos, q_base, current_left_target
+            t, request, actual_right_pos, q_base, current_left_target,
+            actual_left_pos=actual_left_pos,
         )
 
     def cancel_for_drag(self, t, actual_right_pos, idle_right_target) -> None:
         """右键开始拖动物体时张开夹爪释放物体，竖直抬离后再平滑回撤。"""
+        if self.state == "base_approach":
+            name = self.active_name
+            # 保留当前速度命令，由 update_base_reference 按同一加速度上限
+            # 斜坡降到零；不能直接清零，否则移动中的底盘会瞬间停死。
+            self._base_stopping = True
+            self.base_settle_time = 0.0
+            self._base_arrival_ready = False
+            self.segment = None
+            self._transition("idle", t)
+            self.left_hold_target = None
+            self.active_body_id = -1
+            self.active_name = ""
+            print(
+                f"[reach] right-drag detected: cancelling base approach for "
+                f"{name}, stopping base and keeping torso/arms fixed"
+            )
+            return
         if self.state not in self.ACTIVE_STATES:
             return
         self._begin_clear_retreat(t, actual_right_pos, idle_right_target)
@@ -539,7 +744,8 @@ class RightArmReachController:
         )
         self._transition("retreat", t)
 
-    def update(self, t, actual_right_pos, idle_left_target, idle_right_target):
+    def update(self, t, actual_right_pos, idle_left_target, idle_right_target,
+               actual_left_pos=None):
         """推进状态机，返回 ``(left_target, right_target, grip_l, grip_r)``。"""
         idle_left_target = np.asarray(idle_left_target, dtype=float)
         idle_right_target = np.asarray(idle_right_target, dtype=float)
@@ -552,6 +758,38 @@ class RightArmReachController:
             self.left_hold_target = idle_left_target.copy()
         left_target = self.left_hold_target.copy()
         grip_right = 0.0
+
+        if self.state == "base_approach":
+            if not self._base_arrival_ready:
+                hold_right = np.asarray(actual_right_pos, dtype=float).copy()
+                hold_left = (
+                    self.approach_left_target.copy()
+                    if actual_left_pos is None
+                    else np.asarray(actual_left_pos, dtype=float).copy()
+                )
+                self.approach_left_target[:] = hold_left
+                self.approach_right_target[:] = hold_right
+                return hold_left, hold_right, 0.0, 0.0
+            # 底盘已停稳：用停稳后的实际 TCP 位置重建 pre_reach 起点，防止
+            # 底盘整体位移后右臂被旧世界系起点拉回。
+            self._base_arrival_ready = False
+            self.approach_right_target[:] = np.asarray(
+                actual_right_pos, dtype=float
+            )
+            if actual_left_pos is not None:
+                self.left_hold_target = np.asarray(
+                    actual_left_pos, dtype=float
+                ).copy()
+                left_target = self.left_hold_target.copy()
+            self.segment = LinearMoveSegment(
+                actual_right_pos, self.pre_reach_pos, t,
+                v_max=0.35, accel=0.8,
+            )
+            self._transition("pre_reach", t)
+            print(
+                f"[reach] {self.active_name}: base settled, starting "
+                f"pre_reach from {np.asarray(actual_right_pos).round(3)}"
+            )
 
         if self.state == "pre_reach":
             right_target = self.segment.position(t)
@@ -655,15 +893,97 @@ class RightArmReachController:
         return left_target, right_target, 0.0, grip_right
 
     def update_base_reference(self, q_base, base_locked: bool, dt: float,
-                              base_relock_pending: bool = False):
-        """保持底盘在当前位姿，不产生自动移动参考。
+                              base_relock_pending: bool = False,
+                              v_base=None):
+        """推进底盘接近阶段，返回 ``(mpc_base_ref, velocity_ref_or_None)``。
 
-        返回 ``(mpc_base_ref, velocity_ref_or_None)``。点击到达只使用右臂和
-        腰部，底盘保持不变；``velocity_ref`` 为 ``None`` 表示关闭底盘速度
-        参考跟踪，避免 MPC/WBC 在不可达目标下自动拖动底盘。
+        仅在 ``base_approach`` 阶段产生有限速度参考，并按加速度限幅平滑
+        起步/制动。底盘位置、航向和实际速度都进入容差并稳定保持一小段
+        时间后设置 ``_base_arrival_ready``，由下一拍 ``update()`` 切换到
+        ``pre_reach``。其余阶段返回当前底盘位姿和 ``None``，保持底盘固定。
         """
         q_base = np.asarray(q_base, dtype=float)
-        return q_base[:3].copy(), None
+        if self.state == "base_approach":
+            err_xy = self.base_goal[:2] - q_base[:2]
+            err_yaw = _wrap_angle(self.base_goal[2] - q_base[2])
+            pos_err = float(np.linalg.norm(err_xy))
+            yaw_err = abs(err_yaw)
+
+            if (
+                pos_err <= self.BASE_POSITION_TOL
+                and yaw_err <= self.BASE_YAW_TOL
+            ):
+                desired = np.zeros(3)
+            else:
+                desired = np.zeros(3)
+                desired[:2] = np.clip(
+                    1.0 * err_xy,
+                    -self.BASE_MOVE_MAX_LINEAR,
+                    self.BASE_MOVE_MAX_LINEAR,
+                )
+                desired[2] = float(np.clip(
+                    1.6 * err_yaw,
+                    -self.BASE_MOVE_MAX_YAW,
+                    self.BASE_MOVE_MAX_YAW,
+                ))
+        elif self._base_stopping:
+            # 右键取消接近：在同一速度接口上平滑制动，停稳前仍保持上半身。
+            err_xy = np.zeros(2)
+            err_yaw = 0.0
+            pos_err = 0.0
+            yaw_err = 0.0
+            desired = np.zeros(3)
+        else:
+            return q_base[:3].copy(), None
+
+        # 对上层速度参考本身再做一次斜率限制，保证 WBC/MPC 不会收到阶跃。
+        accel = np.array([
+            self.BASE_MOVE_LINEAR_ACCEL,
+            self.BASE_MOVE_LINEAR_ACCEL,
+            self.BASE_MOVE_YAW_ACCEL,
+        ])
+        self.base_approach_cmd += np.clip(
+            desired - self.base_approach_cmd, -accel * dt, accel * dt
+        )
+
+        if v_base is None:
+            actual_lin_speed = float(np.linalg.norm(self.base_approach_cmd[:2]))
+            actual_yaw_speed = abs(float(self.base_approach_cmd[2]))
+        else:
+            v_base = np.asarray(v_base, dtype=float)
+            actual_lin_speed = float(np.linalg.norm(v_base[:2]))
+            actual_yaw_speed = abs(float(v_base[2]))
+
+        if self._base_stopping:
+            stopped = (
+                actual_lin_speed <= self.BASE_STOP_LINEAR_SPEED
+                and actual_yaw_speed <= self.BASE_STOP_YAW_SPEED
+                and np.linalg.norm(self.base_approach_cmd) <= 1e-5
+            )
+            if stopped:
+                self.base_approach_cmd[:] = 0.0
+                self._base_stopping = False
+                return q_base[:3].copy(), None
+            return q_base[:3].copy(), self.base_approach_cmd.copy()
+
+        settled = (
+            pos_err <= self.BASE_POSITION_TOL
+            and yaw_err <= self.BASE_YAW_TOL
+            and actual_lin_speed <= self.BASE_STOP_LINEAR_SPEED
+            and actual_yaw_speed <= self.BASE_STOP_YAW_SPEED
+        )
+        if settled:
+            self.base_settle_time += dt
+            self.base_approach_cmd[:] = 0.0
+            if self.base_settle_time >= self.BASE_STOP_HOLD_TIME:
+                self._base_arrival_ready = True
+                return q_base[:3].copy(), None
+        else:
+            self.base_settle_time = 0.0
+
+        # MPC 的底盘参考保持为当前位姿；实际底盘位移由状态机输出的平滑
+        # 速度命令直接写入 MuJoCo 底盘速度接口，避免与 WBC 动力学重复驱动。
+        return q_base[:3].copy(), self.base_approach_cmd.copy()
 
 
 def _make_pick_request(model, data, body_name: str) -> dict:
@@ -761,8 +1081,8 @@ def main():
 
     # ---- 控制侧对象 ----
     pin_robot = PinocchioRobot(URDF)
-    # 当前演示只考虑右臂（必要时联动腰部）到达鼠标点击位置；目标够不着时
-    # 由用户右键拖动桌面上物体，因此禁止可达性层自动解锁底盘。
+    # 自动可达性层不直接驱动底盘；底盘只在 RightArmReachController 的
+    # base_approach 阶段经显式模式移动，停稳后再交给腰和手臂完成抓取。
     pin_robot.set_base_motion_enabled(False)
     controller = WholeBodyQP(pin_robot)
     ik = WholeBodyIK(pin_robot)
@@ -773,8 +1093,13 @@ def main():
     mapping = build_mapping(model, pin_robot)
     qadr, dofadr, actuator_ids = mapping
 
-    # 把 Pinocchio 名义姿态（双臂自然下垂）写回 MuJoCo 作为起点。
-    data.qpos[qadr] = pin_robot.q_ref
+    # 把 Pinocchio 名义姿态（双臂自然下垂）写回 MuJoCo 作为起点，并把
+    # 浮动底盘退到桌子后方较远处，确保点击桌面物体时先触发底盘接近阶段。
+    initial_q = pin_robot.q_ref.copy()
+    initial_q[:pin_robot.base_nv] = [
+        INITIAL_BASE_X, INITIAL_BASE_Y, INITIAL_BASE_YAW
+    ]
+    data.qpos[qadr] = initial_q
     data.qvel[dofadr] = 0.0
     mujoco.mj_forward(model, data)
 
@@ -800,9 +1125,25 @@ def main():
 
     # ---- 空闲轨迹与鼠标点击到达状态机 ----
     arm_demo = DualArmRaiseDemo(left_start, right_start)
-    reach_controller = RightArmReachController(model, data, right_quat0)
+    table_front_x = _table_front_x(model, data)
+    reach_controller = RightArmReachController(
+        model,
+        data,
+        right_quat0,
+        robot=pin_robot,
+        table_front_x=table_front_x,
+    )
 
     print("Dual-arm WBC manipulation demo (left-click tabletop reach enabled)")
+    print(
+        f"  base start : ({INITIAL_BASE_X:+.3f}, "
+        f"{INITIAL_BASE_Y:+.3f}, {INITIAL_BASE_YAW:+.3f}) m/rad"
+    )
+    print(
+        f"  table standoff: front_x={table_front_x:.3f} m, "
+        f"base_x_max={reach_controller.max_base_x:.3f} m "
+        f"(clearance={TABLE_CLEARANCE:.2f} m)"
+    )
     print(f"  left start : {left_start.round(3)} m")
     print(f"  right start: {right_start.round(3)} m")
     print(
@@ -813,8 +1154,9 @@ def main():
     print(f"  planned path duration: {arm_demo.duration:.2f} s (raise both arms and hold)")
     print(
         "  sequence   : idle raise 0.06 m -> hold; clicked object: "
+        "distance check -> base_approach (base only) -> "
         "pre_reach -> reach -> close -> lift -> hold "
-        "(right arm + waist, base fixed, left gripper open)"
+        "(waist/arms hold during base approach, left gripper open)"
     )
     print("  control chain: MPC@25Hz (supervision) -> IK/WBC@200Hz (torque)")
 
@@ -877,9 +1219,11 @@ def main():
         q, v = mujoco_state_to_pin(data, mapping, pin_robot.base_qpos_idx[2])
         pin_robot.update(q, v)
 
-        # 缓存本控制周期开头的实际右 TCP 位置，供到达状态机判断收敛。
+        # 缓存本控制周期开头的实际左右 TCP 位置，供到达状态机判断收敛。
         right_fid = pin_robot.frame_ids["right_ee"]
         actual_right_pos = pin_robot.data.oMf[right_fid].translation.copy()
+        left_fid = pin_robot.frame_ids["left_ee"]
+        actual_left_pos = pin_robot.data.oMf[left_fid].translation.copy()
 
         idle_left_target, idle_right_target = arm_demo.target(t)
 
@@ -896,6 +1240,7 @@ def main():
                 actual_right_pos,
                 q[:pin_robot.base_nv],
                 idle_left_target,
+                actual_left_pos=actual_left_pos,
             )
             next_pick_idx += 1
 
@@ -921,6 +1266,7 @@ def main():
                     actual_right_pos,
                     q[:pin_robot.base_nv],
                     idle_left_target,
+                    actual_left_pos=actual_left_pos,
                 )
 
         # ---- 动作序列 @ 1 kHz：右臂到达状态机 + 左右 TCP 目标/夹爪开合 ----
@@ -930,6 +1276,7 @@ def main():
                 actual_right_pos,
                 idle_left_target,
                 idle_right_target,
+                actual_left_pos=actual_left_pos,
             )
         )
         last_left_target = left_target.copy()
@@ -941,8 +1288,12 @@ def main():
         ee_interface.set_grippers(grip_left, grip_right)
         ee_interface.apply()
 
-        # 点击到达期间底盘固定：MPC 使用当前底盘位姿作为参考，底层不接收
-        # 自动底盘速度命令。够不着的物体由用户右键拖近后再点击。
+        # base_approach 阶段显式锁定腰和双臂，仅允许底盘跟随状态机速度参考
+        # 移动；右键取消后的减速阶段也保持上身，停稳进入 pre_reach 后恢复。
+        base_approach_active = reach_controller.base_motion_active
+        ik.set_base_approach_mode(base_approach_active)
+        controller.set_base_approach_mode(base_approach_active)
+
         mpc_base_ref, base_v_ref = reach_controller.update_base_reference(
             q[:pin_robot.base_nv],
             base_locked=bool(ik.base_locked),
@@ -950,9 +1301,12 @@ def main():
             base_relock_pending=bool(
                 getattr(ik, "base_relock_pending", False)
             ),
+            v_base=v[:pin_robot.base_nv],
         )
-        ik.set_base_velocity_reference(base_v_ref)
-        controller.set_base_velocity_reference(base_v_ref)
+        # 底盘在接近阶段采用显式速度接口，不再让 IK/WBC 同时求解底盘
+        # 速度/加速度任务，否则同一自由度会被两套执行路径重复驱动。
+        ik.set_base_velocity_reference(None)
+        controller.set_base_velocity_reference(None)
 
         # ---- Whole-body MPC @ 25 Hz ----
         if step_count % mpc_decimation == 0:
@@ -992,34 +1346,46 @@ def main():
                 if np.all(np.isfinite(tau)) and np.all(np.isfinite(ddq)):
                     last_tau = tau
                     last_f = info.get("f", np.zeros((controller.nc, 3)))
-                    last_base_cmd = (
-                        v[:pin_robot.base_nv] + ddq[:pin_robot.base_nv] * control_dt
-                    )
-                    last_base_cmd = np.clip(
-                        last_base_cmd,
-                        -pin_robot.base_velocity_limit,
-                        pin_robot.base_velocity_limit,
-                    )
                 else:
                     last_tau = np.zeros(pin_robot.nv)
-                    last_base_cmd = np.zeros(pin_robot.base_nv)
                     wbc_fail += 1
             except Exception as exc:
                 last_tau = np.zeros(pin_robot.nv)
-                last_base_cmd = np.zeros(pin_robot.base_nv)
                 wbc_fail += 1
                 if wbc_fail == 1:
                     print(f"[wbc] solve failed: {exc}")
         else:
             tau = last_tau
 
+        # 底盘由状态机直接给出平滑速度命令；非接近阶段显式保持静止。
+        # WBC 的底盘加速度解不参与执行，避免与 MuJoCo 轮地接触衰减形成
+        # 双重积分后把上半身保持任务拖入不可行区。
+        if base_v_ref is not None:
+            last_base_cmd = np.clip(
+                base_v_ref,
+                -pin_robot.base_velocity_limit,
+                pin_robot.base_velocity_limit,
+            ).copy()
+        else:
+            last_base_cmd[:] = 0.0
+
         # ---- 把底层命令写回 MuJoCo ----
-        data.qvel[base_dofadr] = last_base_cmd
+        # 底盘是理想平面速度接口：物理步内先保持底盘静止，避免轮地摩擦
+        # 把每一步人为写入的速度当成巨大减速度反作用到上半身；步进后再
+        # 按状态机速度精确积分底盘位姿并恢复其速度状态。这样上半身保持
+        # 任务只补偿关节重力/惯性，不会因底盘接触冲量而力矩饱和。
+        base_qpos_before = data.qpos[base_qposadr].copy()
+        data.qvel[base_dofadr] = 0.0
         for i, aid in enumerate(actuator_ids):
             if aid >= 0:
                 data.ctrl[aid] = float(last_tau[i])
 
         mujoco.mj_step(model, data)
+        base_qpos = base_qpos_before + last_base_cmd * sim_dt
+        base_qpos[2] = _wrap_angle(base_qpos[2])
+        data.qpos[base_qposadr] = base_qpos
+        data.qvel[base_dofadr] = last_base_cmd
+        mujoco.mj_forward(model, data)
         step_count += 1
 
         # ---- 渲染 + 实时节奏（有窗口时） ----
@@ -1057,6 +1423,17 @@ def main():
             )
             if reach_controller.state == "idle":
                 reach_status = "reach=idle"
+            elif reach_controller.state == "base_approach":
+                base_goal = reach_controller.base_goal
+                base_pos_err = float(np.linalg.norm(
+                    base_goal[:2] - q[:2]
+                ))
+                reach_status = (
+                    f"reach=base_approach"
+                    f"(goal={base_goal.round(3)},"
+                    f"base_err={base_pos_err:.3f},"
+                    f"settle={reach_controller.base_settle_time:.2f}s)"
+                )
             else:
                 reach_err = float(
                     np.linalg.norm(actual["right"] - right_target)

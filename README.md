@@ -36,6 +36,7 @@ WholeBodyQP (WBC) @ 200 Hz（逆动力学 QP）
 - 全身 MPC 监督层：有限时域、全阶动力学线性化、RTI 单次 SQP、OSQP。
 - 速度级双臂 + 腰部的全身 IK 与逆动力学 WBC，支持双臂笛卡尔目标接口。
 - MuJoCo 交互窗口：mocap 拖拽、坐标拾取、桌面物体抓取与右键拖拽、多相机切换。
+- 桌面抓取分层流程：点击物体后先判断右肩到目标的距离，过远时先移动底盘，停稳后再动腰和右臂。
 
 ## 1. 技术架构
 
@@ -63,10 +64,10 @@ WholeBodyQP (WBC) @ 200 Hz（逆动力学 QP）
 1. `main.py` 每个 1 ms 仿真步推进左右 `DragLayer`，每 40 步求解一次 `WholeBodyMPC`，每 5 步求解一次 `WholeBodyIK` 和 `WholeBodyQP`。
 2. MPC 只做监督参考：主循环把首步参考 `q_seq[1], v_seq[1]` 传给 `WholeBodyIK.set_mpc_reference(...)`，WBC 不直接使用 MPC 的 `ddq_seq`；WBC 通过 `set_joint_reference(q_ik, qd_ik)` 跟踪 IK 输出。
 3. `ReferenceBuffer` 已在 `main.py` 和 `manipulation_demo.py` 中创建并写入规划结果，但当前主循环没有从 buffer 采样，而是直接取 `q_seq[1], v_seq[1]`。
-4. 底盘速度命令由 WBC 的解计算：`v_base + ddq_base * control_dt`，再裁剪到 `[0.6, 0.6, 0.5]`，写入 MuJoCo 三个底盘关节的 `qvel`。
+4. `main.py` 中底盘速度命令由 WBC 的解计算：`v_base + ddq_base * control_dt`，再裁剪到 `[0.6, 0.6, 0.5]`，写入 MuJoCo 三个底盘关节的 `qvel`；`manipulation_demo.py` 的显式底盘接近阶段使用状态机给出的限加速度速度参考。
 5. 底盘三个自由度没有 MuJoCo 执行器；26 个 `motor_<joint_name>` 只驱动上半身。
 6. `wbc/chassis.py` 中的 `ChassisController` 是旧版松耦合底盘外环，当前 `main.py` 和 `manipulation_demo.py` 均未调用，保留作兼容接口。
-7. `manipulation_demo.py` 通过 `pin_robot.set_base_motion_enabled(False)` 禁止自动解锁底盘，由右臂和腰部尽量够取；够不着时由用户右键拖近目标。
+7. `manipulation_demo.py` 通过 `pin_robot.set_base_motion_enabled(False)` 关闭自动解锁底盘，改由 `RightArmReachController` 显式判断并执行接近：初始底盘站位为 `(-0.45, 0, 0)`；左键点击后若右肩到目标夹持点超过单臂舒适可达范围，先进入 `base_approach` 只移动底盘，腰、头、双臂和夹爪保持当前构型；底盘停稳后再进入 `pre_reach -> reach -> close -> lift -> hold`。
 
 ## 2. 模型、场景与接触建模
 
@@ -164,6 +165,7 @@ sum_i f_{z,i} = m_total * g
 - 腰重锁速度阈值 `WAIST_RELOCK_SPEED = 0.25 rad/s`。
 - 底盘重锁线速度 `BASE_RELOCK_LINEAR_SPEED = 0.03 m/s`、角速度 `BASE_RELOCK_YAW_SPEED = 0.05 rad/s`。
 - `PinocchioRobot.set_base_motion_enabled(False)` 可禁止自动解锁底盘。
+- `manipulation_demo.py` 在关闭自动解锁后，使用右肩到目标夹持点的距离与 `0.85 * arm_reach` 比较；距离过远且底盘尚未到达桌沿前安全站位时，显式进入 `base_approach`，由底盘层独占移动，上半身全部锁定。
 - 已锁定或已解锁状态下，若速度仍高于重锁阈值，会先通过控制任务软制动，避免在高速状态下刚性切换产生冲击。
 
 ### 3.2 拖拽柔顺层
@@ -843,10 +845,21 @@ segment = MotionSegment(
 `RightArmReachController`：
 
 ```python
-reach = RightArmReachController(model, data, idle_right_quat=None)
+reach = RightArmReachController(
+    model,
+    data,
+    idle_right_quat=right_quat0,
+    robot=pin_robot,
+    table_front_x=table_front_x,
+)
 
 started = reach.request_reach(
-    t, request, actual_right_pos, q_base, current_left_target
+    t,
+    request,
+    actual_right_pos,
+    q_base,
+    current_left_target,
+    actual_left_pos=actual_left_pos,
 )
 started = reach.request_pick(...)  # request_reach 的别名
 
@@ -857,8 +870,17 @@ left_target, right_target, grip_l, grip_r = reach.update(
 )
 
 mpc_base_ref, base_v_ref = reach.update_base_reference(
-    q_base, base_locked, dt, base_relock_pending=False
+    q_base,
+    base_locked,
+    dt,
+    base_relock_pending=False,
+    v_base=v_base,
 )
+
+# base_approach 或右键取消后的减速阶段均保持上身锁定
+base_approach_active = reach.base_motion_active
+ik.set_base_approach_mode(base_approach_active)
+controller.set_base_approach_mode(base_approach_active)
 ```
 
 ### 5.10 最小接入示例
@@ -963,28 +985,47 @@ PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 ```bash
 PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 /home/yun/Anaconda3/envs/isaaclab/bin/python manipulation_demo.py \
-  --headless --duration 4.0 \
+  --headless --duration 15.0 \
   --pick-object obj_cube_red --pick-at 0.5
 ```
 
 ```bash
 PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 /home/yun/Anaconda3/envs/isaaclab/bin/python manipulation_demo.py \
-  --headless --duration 4.0 \
+  --headless --duration 5.0 \
   --pick-object obj_cube_red --pick-at 0.5 \
-  --drag-cancel-at 2.0
+  --drag-cancel-at 0.8
 ```
+
+初始站位与接近策略：
+
+- 初始底盘位姿为 `INITIAL_BASE_X = -0.45 m`、`INITIAL_BASE_Y = 0.0 m`、`INITIAL_BASE_YAW = 0.0 rad`，机器人停在桌子较远处。
+- 默认桌面 `table_top` 前沿为 `x = 0.45 m`；按底盘前向几何包络 `0.345 m` 和 `0.06 m` 安全间隙，底盘最大允许站位为 `x = 0.045 m`。
+- 左键点击物体后，以目标上方夹持点到右肩的实际距离判断是否在单臂舒适范围内（`0.85 * arm_reach`）。
+- 距离过远时进入 `base_approach`：仅底盘按限速、限加速度速度参考移动，腰、头、双臂和夹爪保持接近开始时的构型，左臂也不跟随空闲轨迹漂移。
+- 底盘位置、航向和实际速度均进入容差并稳定保持 `0.15 s` 后，才切换到 `pre_reach`，随后执行 `reach -> close -> lift -> hold`。
+- 接近途中右键拖动会取消当前目标，底盘在同一速度接口上平滑降到零；取消后的减速阶段继续锁定上身，停稳后恢复空闲控制。
 
 交互：
 
-- 左键点击桌面物体 `obj_cube_red`、`obj_cube_blue`、`obj_ball`、`obj_cup`：打印中心与命中点世界坐标，右臂执行 `pre_reach -> reach -> close -> lift -> hold`，腰部配合够取，底盘固定，左臂保持原目标，左夹爪保持张开。
-- 右键按住拖动桌面物体：取消当前抓取、张开右夹爪、竖直后撤，再沿桌面 XY 移动物体，并限制在 `table_top` 范围内。
+- 左键点击桌面物体 `obj_cube_red`、`obj_cube_blue`、`obj_ball`、`obj_cup`：打印中心与命中点世界坐标；先判断右肩距离，过远时 `base_approach` 只移动底盘，停稳后右臂依次执行 `pre_reach -> reach -> close -> lift -> hold`，腰部配合够取，左臂保持原目标，左夹爪保持张开。
+- 右键按住拖动桌面物体：取消当前接近或抓取；接近途中底盘平滑刹停，抓取阶段张开右夹爪、竖直后撤，再沿桌面 XY 移动物体，并限制在 `table_top` 范围内。
 - `Shift + 左键`：拾取任意表面世界坐标。
 - `1`：全景；`2`：桌面特写；`3`：俯视；`4`：`waist_depth_cam`；`5`：`wrist_cam_r`；`6`：`wrist_cam_l`。
 
 右臂抓取状态机的主要参数：
 
 ```text
+INITIAL_BASE_X       = -0.45 m
+INITIAL_BASE_Y       = 0.0 m
+INITIAL_BASE_YAW     = 0.0 rad
+ARM_COMFORT_REACH_FRACTION = 0.85
+BASE_TARGET_STANDOFF_X     = 0.55 m
+BASE_TARGET_Y_LIMIT        = 0.25 m
+BASE_MOVE_MAX_LINEAR       = 0.25 m/s
+BASE_MOVE_LINEAR_ACCEL     = 0.45 m/s^2
+BASE_POSITION_TOL          = 0.015 m
+BASE_STOP_HOLD_TIME        = 0.15 s
 REACH_TCP_HEIGHT     = 0.145 m
 PRE_REACH_CLEARANCE  = 0.12 m
 CLOSE_DURATION       = 0.70 s
@@ -1045,6 +1086,8 @@ PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 | MPC 时域、权重、摩擦参数 | `wbc/mpc.py` 构造参数及 `main.py` / `manipulation_demo.py` 调用处 | `horizon`、`dt`、`w_ee`、`w_base`、`w_reg`、`w_f` |
 | 拖拽手感 | `wbc/drag_layer.py` 构造参数 | `virtual_gain`、`mass`、`damping`、模式阈值与时间 |
 | 桌面抓取高度、速度、夹爪偏航 | `manipulation_demo.py` 中 `RightArmReachController` 常量 | 如 `REACH_TCP_HEIGHT`、`LIFT_HEIGHT`、`GRASP_YAW_OFFSET` |
+| 初始站位、桌面安全距离 | `manipulation_demo.py` 顶部常量 | `INITIAL_BASE_X/Y/YAW`、`BASE_FRONT_EXTENT_X`、`TABLE_CLEARANCE` |
+| 距离判据与底盘接近速度 | `manipulation_demo.py` 中 `RightArmReachController` 常量 | `ARM_COMFORT_REACH_FRACTION`、`BASE_TARGET_STANDOFF_X`、`BASE_MOVE_MAX_LINEAR`、`BASE_MOVE_LINEAR_ACCEL`、`BASE_STOP_HOLD_TIME` |
 | 场景物体、相机位置、MuJoCo 摩擦 | `models/mjcf/luna_molmospaces_scene.xml`、`luna_robot.xml` | `<option>`、geom 的 `friction/condim/contype/conaffinity`、camera 定义 |
 
 ## 8. 已知边界与扩展点
@@ -1058,7 +1101,8 @@ PYTHONPATH=/home/yun/Project/Robot/luna_wbc \
 7. `ReferenceBuffer` 已实现并写入，但当前主循环未从 buffer 采样；MPC 参考通过 `ik.set_mpc_reference(q_seq[1], v_seq[1])` 下发。
 8. 可达性评估使用几何包络和预测质心作为判据，并非严格的 IK 可行性证明。若目标在球面内但姿态或方向受限，可进一步引入 IK 残差或完整姿态可行性检查。
 9. `wbc/chassis.py` 的 `ChassisController` 保留为旧版兼容外环，与当前 `WholeBodyQP` 内的底盘协同优化不是同一条控制路径。
-10. URDF 与 MJCF 的关节顺序、轴方向、原点和惯量必须保持一致；更换模型后应先运行 `scripts/view_luna_env.py` 和 `scripts/demo_ik.py` 检查模型与接口映射。
+10. `manipulation_demo.py` 的 `base_approach` 是显式分层仿真接口：物理步内底盘保持静止，步后按状态机速度精确积分底盘位姿，避免直接把速度写入 `qvel` 后轮地接触冲量放大并拖垮上身保持任务。该阶段 WBC/MPC 仍负责上半身保持与约束求解，但底盘轮地接触力不反作用于上身；若需验证真实轮地动力学，应接入轮驱动力矩/轮速执行器。
+11. URDF 与 MJCF 的关节顺序、轴方向、原点和惯量必须保持一致；更换模型后应先运行 `scripts/view_luna_env.py` 和 `scripts/demo_ik.py` 检查模型与接口映射。
 
 ## 9. 参考资料
 
